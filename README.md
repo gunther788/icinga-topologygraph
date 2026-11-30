@@ -107,7 +107,8 @@ group, the host groups offered on the page, and the refresh interval.
     that combination (`dc1 + dc2`, between the dc1 and dc2 lanes), a host in none into "other" at the bottom. Each lane is laid out on its own, with the same
     columns in every lane, so the dc1 and dc2 copies of a host line up; arrows between lanes cross the borders.
     Wildcards work, e.g. `cluster-*` makes a lane per matching group.
-  - **Segments** (default `amber, green`): values of `vars.segment` from left to right. Hosts of a later segment are
+  - **Segments** (default `red, amber, green`: internet-facing, DMZ, internal): values of `vars.segment` from left
+    to right. Hosts of a later segment are
     placed right of every host of an earlier one, with a dashed divider and the segments' names between them.
     Hosts of the later segment (and their parents) may move a level right for that; if a host of an earlier segment
     depends on one of a later segment, they can't be kept apart, and no divider is drawn.

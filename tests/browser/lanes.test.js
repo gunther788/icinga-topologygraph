@@ -87,6 +87,28 @@ test('segments sit side by side, with a divider between them', async () => {
     }
 });
 
+test('three segments get two dividers, red furthest left', async () => {
+    const data = fixture('lanes');
+    data.segments = ['red', 'amber', 'green'];
+    // The instance and the external name face the internet
+    ['fca_nightly_instance', 'ra.nightly.fca.swisssign.xyz'].forEach(name => {
+        data.nodes.find(n => n.name === name).segment = 'red';
+    });
+    const {page, errors, close} = await open({data, viewport: {width: 1700, height: 700}});
+    try {
+        const v = await view(page);
+        assert.deepEqual(v.dividerLabels, ['red', 'amber', 'amber', 'green']);
+        const [first, second] = v.dividers.sort((a, b) => a - b);
+        const xs = segment => data.nodes.filter(n => n.segment === segment).map(n => v.hosts[n.name]);
+        assert.ok(xs('red').every(h => h.x < first), 'red left of the first divider');
+        assert.ok(xs('amber').every(h => h.left > first && h.x < second), 'amber between them');
+        assert.ok(xs('green').every(h => h.left > second), 'green right of the second');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
 test('no divider when the segments cannot be kept apart', async () => {
     const data = fixture('lanes');
     // An amber host depending on a green one can't sit left of it

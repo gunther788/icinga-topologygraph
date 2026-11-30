@@ -94,7 +94,7 @@ class ModuleconfigForm extends ConfigForm
             'label' => 'Segments',
             'description' => 'Values of vars.segment, from left to right, comma-separated: hosts of a later segment are'
                 . ' placed right of those of the earlier ones, with a divider between them',
-            'value' => 'amber, green',
+            'value' => 'red, amber, green',
             'required' => false,
         ]);
 

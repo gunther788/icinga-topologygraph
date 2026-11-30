@@ -138,7 +138,7 @@ class IndexController extends Controller
             return array_values(array_filter(array_map('trim', preg_split('/[\r\n,]+/', (string) $text)), 'strlen'));
         };
         $lanes = $list($config->get('graph', 'lanes', 'dc1, dc2'));
-        $segments = $list($config->get('graph', 'segments', 'amber, green'));
+        $segments = $list($config->get('graph', 'segments', 'red, amber, green'));
 
         // Everyone looking at the graph gets the same data (one API user), so
         // share it for half the refresh interval: several open pages then cause
