@@ -44,6 +44,34 @@ test('hosts are drawn in lanes by host group, with the same columns in every lan
     }
 });
 
+test('a host in several lane groups gets a lane between theirs', async () => {
+    const data = fixture('lanes');
+    data.nodes.push({name: 'shared-lb', label: 'shared-lb', state: 0, last_check: 1, member: true, link: '#shared-lb',
+        kind: 'endpoint', segment: 'amber', groups: ['dc2', 'dc1']});
+    data.links.push({source: 'fca_nightly', target: 'shared-lb'});
+    const {page, errors, close} = await open({data, viewport: {width: 1600, height: 800}});
+    try {
+        const v = await view(page);
+        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc1 + dc2', 'dc2', 'other']);
+        assert.equal(laneOf(v, 'shared-lb'), 'dc1 + dc2');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('the segments option is offered whenever segments are configured', async () => {
+    const data = fixture('lanes');
+    data.nodes.forEach(n => { delete n.segment; });
+    const {page, close} = await open({data, viewport: {width: 1600, height: 700}});
+    try {
+        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), false, 'even without hosts in segments');
+        assert.equal((await view(page)).dividers.length, 0);
+    } finally {
+        await close();
+    }
+});
+
 test('segments sit side by side, with a divider between them', async () => {
     const {page, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
     try {
