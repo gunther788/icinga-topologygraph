@@ -124,7 +124,7 @@
         const nodes = (data.nodes || []).map(n => [
             n.name, n.label, !!(n.member !== undefined ? n.member : n.synthetic), n.link,
             n.aggregate ? [n.aggregate.mode, n.aggregate.needed, n.aggregate.members] : null,
-            n.kind || null, n.segment || null, (n.groups || []).join(","),
+            n.kind || null, (n.groups || []).join(","),
             n.sources ? n.sources.map(source => source.name) : null
         ]).sort();
         const links = (data.links || []).map(l => [l.source, l.target, l.redundancy_group || ""]).sort();
@@ -1575,7 +1575,7 @@
             let lanesOn = urlState.lanes; // lanes by host group (standard layout)
             let segmentsOn = urlState.segments; // segments side by side (standard layout)
             let lanePatterns = []; // host group patterns that make lanes, from the settings
-            let segments = []; // vars.segment values from left to right, from the settings
+            let segments = []; // host group patterns that make segments, left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
             const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, segments: segmentsOn}, container);
             // The service summary to show: all services, or only those with
@@ -1595,7 +1595,7 @@
                 return shown.length ? subsetAbove(base, shown) : base;
             };
 
-            // Lanes from host groups and segments from vars.segment (standard
+            // Lanes and segments from host groups (standard
             // layout only; see computeStandardLayout)
             const laneOf = n => {
                 const matched = [];
@@ -1611,7 +1611,9 @@
                 const key = matched.join(" + ");
                 return {key, label: key, order: d3.mean(matched, index) + (matched.length > 1 ? 1e-6 : 0)};
             };
-            const rankOf = n => n.segment ? segments.indexOf(String(n.segment).toLowerCase()) : -1;
+            // A host's segment: the first (leftmost) of the segments whose host
+            // group it is in, e.g. red for a host in both red and amber
+            const rankOf = n => segments.findIndex(pattern => (n.groups || []).some(g => globRegex(pattern).test(g)));
             const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
             const layoutRegions = () => ({
                 laneOf: lanesOn && lanePatterns.length ? laneOf : null,
@@ -1960,7 +1962,7 @@
                         servicesText(serviceSummary(d), notifiedOnly),
                         d.sources ? "objects: " + d.sources.map(s => s.name + " (" + stateName(s) + ")").join(", ") : null,
                         d.kind ? "kind: " + d.kind : null,
-                        d.segment ? "segment: " + d.segment : null,
+                        rankOf(d) >= 0 ? "segment: " + segments[rankOf(d)] : null,
                         d.zone ? "zone: " + d.zone : null,
                         d.aggregate ? d.aggregate.mode + ": needs " + aggregateText(d.aggregate)
                             + (d.aggregate.sources ? " (sources: " + d.aggregate.sources + ")" : "") : null,
@@ -2405,7 +2407,7 @@
             const segmentToggle = regionToggle("topologygraph-segments", "Segments", segmentsOn, on => { segmentsOn = on; });
             const updateLaneToggle = () => {
                 laneToggle.toggle.title = "Lanes by host group (" + lanePatterns.join(", ") + ")";
-                segmentToggle.toggle.title = "Segments (vars.segment) side by side, with a divider: " + segments.join(", ");
+                segmentToggle.toggle.title = "Segments by host group side by side, with a divider: " + segments.join(", ");
             };
 
 
@@ -2687,7 +2689,7 @@
                     collapseToggle.hidden = !fullData.nodes.some(n => n.aggregate);
                     // Kinds and lanes only when there is something to show
                     lanePatterns = (data.lanes || []).map(String).filter(Boolean);
-                    segments = (data.segments || []).map(s => String(s).toLowerCase()).filter(Boolean);
+                    segments = (data.segments || []).map(String).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
                     laneToggle.toggle.hidden = laneKeys(fullData).size < 2;
                     segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;

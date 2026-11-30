@@ -235,7 +235,6 @@ final class GraphBuilder
      *                               here from $hosts alone (no member_groups, no health results)
      */
     const KIND_VAR = 'kind';
-    const SEGMENT_VAR = 'segment';
 
     /** A host variable that is a non-empty string, else null */
     private static function stringVar($attrs, $name)
@@ -291,10 +290,8 @@ final class GraphBuilder
                 'aggregate'    => $aggregates[$name] ?? null,
                 // Host groups the host is in, for selecting a subset by group
                 'groups'       => array_values(array_map('strval', (array) ($attrs['groups'] ?? []))),
-                // What the host is (vars.kind, e.g. "endpoint") and its network
-                // segment (vars.segment, e.g. "amber"), for labels and the layout
+                // What the host is (vars.kind, e.g. "endpoint"), for its label
                 'kind'         => self::stringVar($attrs, self::KIND_VAR),
-                'segment'      => self::stringVar($attrs, self::SEGMENT_VAR),
                 // The machine behind the host object (vars.real_host): host
                 // objects with the same one are drawn as one row, a dot each
                 'real_host'    => self::stringVar($attrs, Aggregation::REAL_HOST),
