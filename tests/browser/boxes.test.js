@@ -39,39 +39,35 @@ const boxWith = (d, names) => d.boxes.find(b => JSON.stringify(b.names) === JSON
 const toParents = (d, box) => d.arrows.filter(a => near(a.start, {x: box.x1, y: (box.y0 + box.y1) / 2}));
 const fromChildren = (d, box) => d.arrows.filter(a => near(a.end, {x: box.x0, y: (box.y0 + box.y1) / 2}));
 
-for (const layout of ['standard', 'elk', 'hybrid']) {
-    test(`${layout}: hosts with the same parents and children share a box, with one arrow per parent and child`, async () => {
-        const {page, errors, close} = await open({data: fixture('siblings'), query: layout === 'standard' ? '' : '?layout=' + layout});
-        try {
-            await page.waitForTimeout(layout === 'standard' ? 0 : 800);
-            const d = await drawing(page);
-            for (const names of SIBLINGS) {
-                const box = boxWith(d, names);
-                assert.ok(box, `${names.join(', ')} boxed together`);
-                const members = d.hosts.filter(h => names.includes(h.name));
-                assert.ok(members.every(h => Math.abs(h.x - members[0].x) < 0.5), 'in one column');
-                const ys = members.map(h => h.y).sort((a, b) => a - b);
-                // One row apart (rows are 24px, stretched up to 1.25x when there is room)
-                const step = ys[1] - ys[0];
-                assert.ok(step >= 23.5 && step <= 30.5 && ys.every((y, i) => !i || Math.abs(y - ys[i - 1] - step) < 0.5),
-                    'on consecutive rows');
-            }
-            assert.equal(toParents(d, boxWith(d, SIBLINGS[2])).length, 2, 'web box: one arrow up to lb-1, one to lb-2');
-            assert.equal(fromChildren(d, boxWith(d, SIBLINGS[2])).length, 1, 'web box: one arrow from the app box');
-            assert.equal(toParents(d, boxWith(d, SIBLINGS[0])).length, 1, 'app box: one arrow up');
-            assert.equal(toParents(d, boxWith(d, SIBLINGS[1])).length, 1, 'db box: one arrow up');
-            assert.equal(d.arrows.length, 13, 'one arrow per pair of boxes or hosts (the data has 30 links)');
-            assert.ok(!boxWith(d, ['lb-1', 'lb-2']), 'lb-1 and lb-2 have different children: no box');
-            // probe-blog (only web-4 as its child) is a level further left than
-            // probe-shop and probe-api: the standard layout draws it on its own,
-            // ELK keeps a one-host box for every host without parents
-            assert.equal(d.boxes.length, layout === 'standard' ? 5 : 6, 'three sibling boxes and the boxes of hosts without parents');
-            assert.deepEqual(errors, []);
-        } finally {
-            await close();
+test(`hosts with the same parents and children share a box, with one arrow per parent and child`, async () => {
+    const {page, errors, close} = await open({data: fixture('siblings')});
+    try {
+        const d = await drawing(page);
+        for (const names of SIBLINGS) {
+            const box = boxWith(d, names);
+            assert.ok(box, `${names.join(', ')} boxed together`);
+            const members = d.hosts.filter(h => names.includes(h.name));
+            assert.ok(members.every(h => Math.abs(h.x - members[0].x) < 0.5), 'in one column');
+            const ys = members.map(h => h.y).sort((a, b) => a - b);
+            // One row apart (rows are 24px, stretched up to 1.25x when there is room)
+            const step = ys[1] - ys[0];
+            assert.ok(step >= 23.5 && step <= 30.5 && ys.every((y, i) => !i || Math.abs(y - ys[i - 1] - step) < 0.5),
+                'on consecutive rows');
         }
-    });
-}
+        assert.equal(toParents(d, boxWith(d, SIBLINGS[2])).length, 2, 'web box: one arrow up to lb-1, one to lb-2');
+        assert.equal(fromChildren(d, boxWith(d, SIBLINGS[2])).length, 1, 'web box: one arrow from the app box');
+        assert.equal(toParents(d, boxWith(d, SIBLINGS[0])).length, 1, 'app box: one arrow up');
+        assert.equal(toParents(d, boxWith(d, SIBLINGS[1])).length, 1, 'db box: one arrow up');
+        assert.equal(d.arrows.length, 13, 'one arrow per pair of boxes or hosts (the data has 30 links)');
+        assert.ok(!boxWith(d, ['lb-1', 'lb-2']), 'lb-1 and lb-2 have different children: no box');
+        // probe-blog (only web-4 as its child) is a level further left than
+        // probe-shop and probe-api, so it stands alone
+        assert.equal(d.boxes.length, 5, 'three sibling boxes and two rightmost boxes');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
 
 test('some hosts of a box down: the arrow up is dashed in the problem colour; all down: solid', async () => {
     const data = fixture('siblings');

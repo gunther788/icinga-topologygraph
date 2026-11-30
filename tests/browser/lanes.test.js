@@ -76,7 +76,7 @@ test('no divider when the segments cannot be kept apart', async () => {
     }
 });
 
-test('lanes and segments are switched separately, and only drawn in the standard layout', async () => {
+test('lanes and segments are switched separately', async () => {
     const {page, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
     const toggle = async name => {
         await page.click(`.topologygraph-${name} input`);
@@ -101,13 +101,6 @@ test('lanes and segments are switched separately, and only drawn in the standard
         assert.deepEqual([v.lanes.length, v.dividers.length], [3, 0], 'segments off: the lanes stay');
         assert.equal(await page.evaluate(() => location.search), '?segments=off');
 
-        await toggle('segments');
-        await page.selectOption('.topologygraph-layout', 'elk');
-        await page.waitForTimeout(1500);
-        v = await view(page);
-        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0], 'ELK: neither');
-        assert.deepEqual(await page.$$eval('.topologygraph-lanes input, .topologygraph-segments input', i => i.map(x => x.disabled)),
-            [true, true]);
     } finally {
         await close();
     }

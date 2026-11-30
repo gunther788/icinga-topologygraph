@@ -49,19 +49,18 @@ function fixture(name) {
  * @param {string} [options.query]   Query string for the page URL, e.g. "?host=a"
  * @param {object} [options.viewport] Browser window size
  * @param {boolean} [options.clock]  Install Playwright's fake clock before loading
- * @param {boolean} [options.elkFail] Make the ELK library fail to load
  * @param {number} [options.delay]   Delay the data endpoint's answers by this many ms
  * @param {boolean} [options.wait]   Wait for the first drawing (default true)
  * @returns {Promise<{browser, page, server, errors, close}>}
  */
-async function open({data, query = '', viewport = {width: 1280, height: 720}, clock = false, elkFail = false, delay = 0, wait = true}) {
+async function open({data, query = '', viewport = {width: 1280, height: 720}, clock = false, delay = 0, wait = true}) {
     const css = await moduleCss();
     const browser = await chromium.launch();
     const page = await browser.newPage({viewport});
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
 
-    const server = {data, fail: false, fetches: 0, queries: [], elkFail, elkRequests: 0, delay};
+    const server = {data, fail: false, fetches: 0, queries: [], delay};
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>${ICINGA_CSS}${css}</style></head><body>
         <div id="header"></div><div id="sidebar"></div>
         <div class="container" id="col1" data-icinga-url="${PAGE}">
@@ -87,14 +86,6 @@ async function open({data, query = '', viewport = {width: 1280, height: 720}, cl
             if (server.fail) return route.fulfill({status: 500, body: 'failed'});
             const body = typeof server.data === 'function' ? server.data(url.searchParams) : server.data;
             return route.fulfill({contentType: 'application/json', body: JSON.stringify(body)});
-        }
-        if (url.pathname === PAGE + '/index/elk') {
-            server.elkRequests = (server.elkRequests || 0) + 1;
-            if (server.elkFail) return route.fulfill({status: 404, body: 'not found'});
-            return route.fulfill({
-                contentType: 'application/javascript',
-                body: fs.readFileSync(path.join(ROOT, 'public/js/vendor/elkjs/elk.bundled.js'))
-            });
         }
         if (url.pathname === '/d3.js') {
             return route.fulfill({

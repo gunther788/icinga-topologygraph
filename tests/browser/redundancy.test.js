@@ -24,31 +24,28 @@ const branches = page => page.evaluate(() => {
 });
 const find = (list, from, to) => list.find(b => b.from === from && b.to === to);
 
-for (const layout of ['standard', 'elk']) {
-    test(`${layout}: alternatives get their own dashed branches, coloured by the redundancy left`, async () => {
-        const {page, errors, close} = await open({data: fixture('redundancy'), query: layout === 'standard' ? '' : '?layout=elk'});
-        try {
-            await page.waitForTimeout(layout === 'standard' ? 0 : 800);
-            const b = await branches(page);
-            for (const app of ['shop', 'blog']) {
-                for (const svc of ['svc-dc1', 'svc-dc2']) {
-                    const branch = find(b, app, svc);
-                    assert.ok(branch, `${app} -> ${svc}: its own branch, not boxed with the other DC`);
-                    assert.ok(branch.redundant && branch.dashed === '6,3' && /fork/.test(branch.fork), 'dashed, forking off a circle');
-                }
-                assert.equal(find(b, app, 'svc-dc1').stroke, AMBER, 'down, but the other DC is up: amber');
-                assert.equal(find(b, app, 'svc-dc2').stroke, BLUE, 'up: normal');
-                const gateway = find(b, app, 'gateway');
-                assert.ok(gateway && !gateway.redundant && !gateway.dashed && !gateway.fork, 'a required parent: a plain arrow');
+test(`alternatives get their own dashed branches, coloured by the redundancy left`, async () => {
+    const {page, errors, close} = await open({data: fixture('redundancy')});
+    try {
+        const b = await branches(page);
+        for (const app of ['shop', 'blog']) {
+            for (const svc of ['svc-dc1', 'svc-dc2']) {
+                const branch = find(b, app, svc);
+                assert.ok(branch, `${app} -> ${svc}: its own branch, not boxed with the other DC`);
+                assert.ok(branch.redundant && branch.dashed === '6,3' && /fork/.test(branch.fork), 'dashed, forking off a circle');
             }
-            assert.ok(['cache-dc1', 'cache-dc2'].every(c => find(b, 'blog', c).stroke === RED), 'no cache up: red');
-            assert.equal(await page.$eval('.topologygraph-legend-redundancy', l => l.hidden), false);
-            assert.deepEqual(errors, []);
-        } finally {
-            await close();
+            assert.equal(find(b, app, 'svc-dc1').stroke, AMBER, 'down, but the other DC is up: amber');
+            assert.equal(find(b, app, 'svc-dc2').stroke, BLUE, 'up: normal');
+            const gateway = find(b, app, 'gateway');
+            assert.ok(gateway && !gateway.redundant && !gateway.dashed && !gateway.fork, 'a required parent: a plain arrow');
         }
-    });
-}
+        assert.ok(['cache-dc1', 'cache-dc2'].every(c => find(b, 'blog', c).stroke === RED), 'no cache up: red');
+        assert.equal(await page.$eval('.topologygraph-legend-redundancy', l => l.hidden), false);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
 
 test('the hover text lists each redundancy group of a host', async () => {
     const {page, close} = await open({data: fixture('redundancy')});

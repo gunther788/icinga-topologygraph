@@ -31,8 +31,7 @@ group, the host groups offered on the page, and the refresh interval.
   parents are configured and data usually flows.
 - **Levels:** a host's level is its distance from the hosts without children on the left: those are level 0, and a
   parent sits one level past its deepest child. Each level is one column, so parents with the same level, and in
-  particular parents of the same children, always share a column, and every arrow points right. Both layout
-  engines use these levels.
+  particular parents of the same children, always share a column, and every arrow points right.
 - **Rightmost column:** the hosts at the highest level (they never have parents) form the rightmost column. Hosts
   there that are parents of exactly the same children are drawn together in one rounded box with a single exit
   point for their arrows, and the column is wrapped into several side-by-side sub-columns, so a long list of checks
@@ -102,7 +101,7 @@ group, the host groups offered on the page, and the refresh interval.
   its hover text and matched by the host checklist's filter. Tick **Kinds** (kept in the address as `kind=show`)
   to show it in front of each name, in gray: `endpoint / fca-nightly.alfadmz1.test.swsnet.ch`. Off by default; the
   option only appears when some host has a kind.
-- **Lanes and segments** (standard layout): two settings group the graph so similar hosts sit together.
+- **Lanes and segments:** two settings group the graph so similar hosts sit together.
   - **Lanes** (default `dc1, dc2`): host groups that split the graph into horizontal bands, drawn as dotted
     outlines with the group's name. A host in one of them goes into its lane, a host in several into a lane for
     that combination (`dc1 + dc2`), a host in none into "other". Each lane is laid out on its own, with the same
@@ -114,7 +113,7 @@ group, the host groups offered on the page, and the refresh interval.
     depends on one of a later segment, they can't be kept apart, and no divider is drawn.
 
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
-  `segments=off`); each only appears when there is something to draw. ELK and hybrid layouts don't draw them.
+  `segments=off`); each only appears when there is something to draw.
 - **Service problems:** a ring around a host's dot shows its worst service problem: red for critical, orange for
   warning, purple for unknown. The ring is solid while any problem is unhandled, and dashed and faded when all of
   them are acknowledged or in downtime. A legend in the bottom-left corner explains the colours.
@@ -163,9 +162,6 @@ The layout tries to:
   notifications disabled. They then don't count towards the service rings or the counts in the hover text. The
   option is kept in the page address as `services=notified`, and combines with a host selection, for example
   `…/topologygraph?host=db-1&services=notified`.
-- **Layout engine:** the **Layout** menu in the controls switches between the module's own **Standard layout**, the
-  **ELK layout** (the Eclipse Layout Kernel) and the **Hybrid layout** of the two. The choice is kept in the page
-  address as `layout=elk` or `layout=hybrid`. See [Layout engines](#layout-engines).
 - **Loading:** while the data is fetched and the graph laid out, a card in the middle shows what is happening, with
   a progress bar. Later re-layouts, for example after choosing a subset, show a slim bar at the top instead.
 - **Live updates:** while the page is visible, the graph fetches fresh data at the refresh interval (15 seconds by
@@ -173,49 +169,25 @@ The layout tries to:
   position stay put. If hosts or dependencies were added or removed, the graph is laid out again. The bottom-right
   corner shows when it last updated.
 
-## Layout engines
+## Layout
 
-**Standard layout** (the default) is the module's own:
+The module lays the graph out itself:
 
 - the rightmost groups are wrapped into side-by-side lists, so many checks don't make the graph tall;
 - the diagram's shape follows the window;
-- arrows are smooth curves.
-
-**ELK layout** uses the layered algorithm of the [Eclipse Layout Kernel](https://eclipse.dev/elk/), through
-[elkjs](https://github.com/kieler/elkjs):
-
-- arrows are routed at right angles around hosts and boxes, and never run through them;
-- hosts without parents are placed next to their children instead of always on the far right;
-- more arrows come out level;
-- but the rightmost groups form a single column, which gets tall with many checks;
-- arrows from the same host share their first stretch;
-- the diagram doesn't spread out to fill the window.
-
-**Hybrid layout** is ELK with the standard layout's wrapping: when the rightmost column of boxes is much taller than
-the rest, it is split into side-by-side columns, as many as it takes to show the diagram as large as possible in the
-window. The boxes are dealt out in turn from top to bottom, so each column covers the whole height and boxes stay
-level with their children. ELK still places everything and routes the arrows. It runs ELK twice, once to see the
-shape and once for the final layout.
+- arrows are smooth curves;
+- hosts glide to their new places when the graph is laid out again, unless the viewer's system asks for reduced
+  motion.
 
 On the test samples (1400×800 window):
 
-| sample | layout | crossings | arrows through boxes/labels | level arrows | shown at |
-|---|---|---|---|---|---|
-| 23 parents | standard | 2 | 0 | 1/14 | 100% |
-| 23 parents | ELK / hybrid | 2 | 0 | 6/14 | 100% |
-| random 40 | standard | 10 | 4 | 5/26 | 100% |
-| random 40 | ELK | 7 | 0 | 6/26 | 64% |
-| random 40 | hybrid | 10 | 0 | 5/26 | 100% |
+| sample | crossings | arrows through boxes/labels | level arrows | shown at |
+|---|---|---|---|---|
+| 23 parents | 2 | 0 | 1/14 | 100% |
+| random 40 | 10 | 4 | 5/26 | 100% |
 
-When the rightmost column isn't too tall, as in the 23-parent sample, hybrid and ELK give the same picture. To compare the two on your own hosts, save the output of `…/topologygraph/index/data` to a file and
-run `npm run compare -- that-file.json` in `tests/`. See [tests/README.md](tests/README.md).
-
-ELK is about 1.6 MB, so it isn't loaded with every Icinga Web page. The module serves it from
-`…/topologygraph/index/elk`, and the browser fetches it, and caches it, only when the ELK layout is chosen. If it
-can't be loaded, the standard layout is used and the reason is shown in the bottom-right corner.
-
-With either engine, hosts glide to their new places when the graph is laid out again, unless the viewer's system
-asks for reduced motion.
+Earlier versions also offered the ELK (Eclipse Layout Kernel) and a hybrid layout; they were dropped. Old bookmarks
+with `layout=elk` or `layout=hybrid` open in this layout.
 
 ## Prerequisites
 
@@ -423,4 +395,3 @@ upstream at https://github.com/sol1/icinga-clustergraph.
 All code here is licensed under GPL V2, except the bundled libraries in `public/js/vendor/`:
 
 - D3: ISC licence;
-- elkjs (`public/js/vendor/elkjs/`): EPL-2.0 OR GPL-3.0-or-later, see the `LICENSE.md` file there.
