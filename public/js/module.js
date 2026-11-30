@@ -1546,9 +1546,13 @@
                     const re = globRegex(pattern);
                     (n.groups || []).filter(g => re.test(g)).sort().forEach(g => { if (!matched.includes(g)) matched.push(g); });
                 });
-                if (!matched.length) return {key: "", label: "other", order: 2000};
-                if (matched.length > 1) return {key: matched.join(" + "), label: matched.join(" + "), order: 1000};
-                return {key: matched[0], label: matched[0], order: lanePatterns.findIndex(p => globRegex(p).test(matched[0]))};
+                // Lanes in the order of the settings; a host in several of the
+                // groups gets a lane between theirs ("dc1 + dc2" between dc1
+                // and dc2), and a host in none a lane at the bottom
+                if (!matched.length) return {key: "", label: "other", order: 1e9};
+                const index = group => lanePatterns.findIndex(p => globRegex(p).test(group));
+                const key = matched.join(" + ");
+                return {key, label: key, order: d3.mean(matched, index) + (matched.length > 1 ? 1e-6 : 0)};
             };
             const rankOf = n => n.segment ? segments.indexOf(String(n.segment).toLowerCase()) : -1;
             const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
@@ -2594,7 +2598,9 @@
                     segments = (data.segments || []).map(s => String(s).toLowerCase()).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
                     laneToggle.toggle.hidden = laneKeys(fullData).size < 2;
-                    segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;
+                    // Offered whenever segments are configured, even if the hosts
+                    // drawn don't use them (yet)
+                    segmentToggle.toggle.hidden = !segments.length;
                     updateLaneToggle();
                     withinLegend.textContent = graphedGroups.length > 1 ? "in groups" : "in group";
                     updateGroupPicker();

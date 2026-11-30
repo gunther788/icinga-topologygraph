@@ -104,7 +104,7 @@ group, the host groups offered on the page, and the refresh interval.
 - **Lanes and segments:** two settings group the graph so similar hosts sit together.
   - **Lanes** (default `dc1, dc2`): host groups that split the graph into horizontal bands, drawn as dotted
     outlines with the group's name. A host in one of them goes into its lane, a host in several into a lane for
-    that combination (`dc1 + dc2`), a host in none into "other". Each lane is laid out on its own, with the same
+    that combination (`dc1 + dc2`, between the dc1 and dc2 lanes), a host in none into "other" at the bottom. Each lane is laid out on its own, with the same
     columns in every lane, so the dc1 and dc2 copies of a host line up; arrows between lanes cross the borders.
     Wildcards work, e.g. `cluster-*` makes a lane per matching group.
   - **Segments** (default `amber, green`): values of `vars.segment` from left to right. Hosts of a later segment are
@@ -113,7 +113,8 @@ group, the host groups offered on the page, and the refresh interval.
     depends on one of a later segment, they can't be kept apart, and no divider is drawn.
 
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
-  `segments=off`); each only appears when there is something to draw.
+  `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** whenever the
+  setting lists segments.
 - **Service problems:** a ring around a host's dot shows its worst service problem: red for critical, orange for
   warning, purple for unknown. The ring is solid while any problem is unhandled, and dashed and faded when all of
   them are acknowledged or in downtime. A legend in the bottom-left corner explains the colours.
