@@ -103,6 +103,12 @@ group, the host groups offered on the page, and the refresh interval.
   `dc2_worker_xray2` then points straight at `dc2_master_xray2`. The badge still shows the margin, and the hover
   text lists the collapsed members. A member with other children stays, so no dependency is hidden. The option
   only appears when the graph has synthetic hosts.
+- **Short names:** domain suffixes that several host names share are left out of the names drawn, e.g.
+  `fca-nightly.alfadmz1.test.swsnet.ch` becomes `fca-nightly.alfadmz1`. They are found automatically: a suffix of at
+  least two parts (`test.swsnet.ch`, not `ch`) that at least two hosts share, the most widely shared first. A suffix is
+  only left out if every shortened name stays unique, so the part that tells hosts apart (`alfadmz1`, `alfa2`) stays.
+  The hover text has the full name. **Short names** in the controls (on by default; `names=full` in the address when
+  unticked) switches it off; it only appears when there is something to shorten.
 - **Kinds:** a host's `vars.kind` (e.g. `instance`, `ext`, `endpoint`, `project`, `worker`, `gateway`) is shown in
   its hover text and matched by the host checklist's filter. Tick **Kinds** (kept in the address as `kind=show`)
   to show it in front of each name, in gray: `endpoint / fca-nightly.alfadmz1.test.swsnet.ch`. Off by default; the

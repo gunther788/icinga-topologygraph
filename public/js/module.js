@@ -1072,6 +1072,46 @@
     }
 
     /**
+     * Shorter names: drop domain suffixes that several names share, e.g.
+     * "fca-nightly.alfadmz1.test.swsnet.ch" -> "fca-nightly.alfadmz1".
+     * A suffix has at least two parts ("test.swsnet.ch", not "ch") and is
+     * shared by at least two names; the most widely shared go first (of those
+     * shared as widely, the longest), so the domain is dropped rather than a
+     * part that tells hosts apart. A suffix is only
+     * dropped if all shortened names stay different from each other, and at
+     * least one part of each name stays.
+     *
+     * Returns a Map from each name to its short form (unchanged if nothing applies).
+     */
+    function shortNames(names) {
+        const unique = [...new Set(names)];
+        const count = new Map();
+        unique.forEach(name => {
+            const parts = name.split(".");
+            for (let i = 1; i <= parts.length - 2; i++) {
+                const suffix = parts.slice(i).join(".");
+                count.set(suffix, (count.get(suffix) || 0) + 1);
+            }
+        });
+        const candidates = [...count].filter(([, n]) => n >= 2)
+            // (the most widely shared first; of those shared as widely, the
+            // longest, e.g. "test.swsnet.ch" rather than "swsnet.ch")
+            .sort((a, b) => b[1] - a[1] || b[0].split(".").length - a[0].split(".").length || d3.ascending(a[0], b[0]))
+            .map(([suffix]) => suffix);
+        const short = new Map(unique.map(name => [name, name]));
+        candidates.forEach(suffix => {
+            const affected = unique.filter(name => short.get(name) === name && name.endsWith("." + suffix));
+            if (affected.length < 2) return;
+            const trial = new Map(short);
+            affected.forEach(name => trial.set(name, name.slice(0, -suffix.length - 1)));
+            if (new Set(trial.values()).size === unique.length) {
+                affected.forEach(name => short.set(name, trial.get(name)));
+            }
+        });
+        return short;
+    }
+
+    /**
      * Host objects with the same real host (vars.real_host, e.g. "acme",
      * "acme-stag" and "acme-cloud", the same machine checked from several
      * zones) drawn as one: the object named like the real host (else the
@@ -1217,6 +1257,7 @@
             notifiedOnly: params.get("services") === "notified",
             collapsed: params.get("members") === "collapsed",
             showKinds: params.get("kind") === "show",
+            shortNames: params.get("names") !== "full",
             lanes: params.get("lanes") !== "off",
             segments: params.get("segments") !== "off",
             // (layout=elk|hybrid from older bookmarks is dropped: there is one layout)
@@ -1230,6 +1271,7 @@
         url.searchParams.delete("services");
         url.searchParams.delete("members");
         url.searchParams.delete("kind");
+        url.searchParams.delete("names");
         url.searchParams.delete("lanes");
         url.searchParams.delete("segments");
         url.searchParams.delete("layout");
@@ -1238,6 +1280,7 @@
         if (state.notifiedOnly) url.searchParams.append("services", "notified");
         if (state.collapsed) url.searchParams.append("members", "collapsed");
         if (state.showKinds) url.searchParams.append("kind", "show");
+        if (state.shortNames === false) url.searchParams.append("names", "full");
         if (state.lanes === false) url.searchParams.append("lanes", "off");
         if (state.segments === false) url.searchParams.append("segments", "off");
         if (url.href !== window.location.href) {
@@ -1572,12 +1615,15 @@
             let notifiedOnly = urlState.notifiedOnly; // ignore services with notifications disabled
             let collapsed = urlState.collapsed; // synthetic hosts' members folded into them
             let showKinds = urlState.showKinds; // vars.kind in front of the names
+            let shortOn = urlState.shortNames; // common domain suffixes dropped from the names
+            let shortened = new Map(); // full name -> short name, for all hosts known
             let lanesOn = urlState.lanes; // lanes by host group (standard layout)
             let segmentsOn = urlState.segments; // segments side by side (standard layout)
             let lanePatterns = []; // host group patterns that make lanes, from the settings
             let segments = []; // host group patterns that make segments, left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
-            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, segments: segmentsOn}, container);
+            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, shortNames: shortOn,
+                lanes: lanesOn, segments: segmentsOn}, container);
             // The service summary to show: all services, or only those with
             // notifications enabled (falls back if the server doesn't send it)
             const serviceSummary = d => notifiedOnly && d.services_notified !== undefined ? d.services_notified : d.services;
@@ -1639,7 +1685,9 @@
                 // graphed host groups (older servers called this "synthetic")
                 const nodes = (data.nodes || []).map(n => Object.assign({}, n, {
                     inGroup: !!(n.member !== undefined ? n.member : n.synthetic),
-                    kindLabel: showKinds && n.kind ? n.kind + " / " : ""
+                    kindLabel: showKinds && n.kind ? n.kind + " / " : "",
+                    label: shortOn ? shortened.get(n.label) || n.label : n.label,
+                    fullLabel: n.label
                 }));
                 const links = data.links || [];
                 emptyMessage.hidden = nodes.length > 0;
@@ -1960,6 +2008,8 @@
                             + (d.in_downtime ? ", in downtime" : ""),
                         stateName(d) === "unreachable" ? "(down because a parent is down)" : null,
                         servicesText(serviceSummary(d), notifiedOnly),
+                        // (the first line is the object name; the display name if it differs)
+                        d.fullLabel !== d.name && d.fullLabel !== d.label ? "display name: " + d.fullLabel : null,
                         d.sources ? "objects: " + d.sources.map(s => s.name + " (" + stateName(s) + ")").join(", ") : null,
                         d.kind ? "kind: " + d.kind : null,
                         rankOf(d) >= 0 ? "segment: " + segments[rankOf(d)] : null,
@@ -2371,6 +2421,21 @@
             });
             collapseToggle.append(collapseBox, " Collapse members");
 
+            // Option: drop the domain suffixes that several names share
+            const shortToggle = document.createElement("label");
+            shortToggle.className = "topologygraph-toggle topologygraph-short";
+            shortToggle.title = "Leave out domain suffixes that several host names share (the hover text has the full name)";
+            shortToggle.hidden = true;
+            const shortBox = document.createElement("input");
+            shortBox.type = "checkbox";
+            shortBox.checked = shortOn;
+            shortBox.addEventListener("change", () => {
+                shortOn = shortBox.checked;
+                updateUrl();
+                draw(null);
+            });
+            shortToggle.append(shortBox, " Short names");
+
             // Option: the kind (vars.kind) in front of each name
             const kindToggle = document.createElement("label");
             kindToggle.className = "topologygraph-toggle topologygraph-kinds";
@@ -2412,7 +2477,7 @@
 
 
 
-            controls.append(notifiedToggle, collapseToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
+            controls.append(notifiedToggle, collapseToggle, shortToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
                 groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
@@ -2691,6 +2756,10 @@
                     lanePatterns = (data.lanes || []).map(String).filter(Boolean);
                     segments = (data.segments || []).map(String).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
+                    // Short names from every host known, so they don't change
+                    // with the subset shown
+                    shortened = shortNames(fullData.nodes.map(n => n.label));
+                    shortToggle.hidden = ![...shortened].some(([full, short]) => full !== short);
                     laneToggle.toggle.hidden = laneKeys(fullData).size < 2;
                     segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;
                     updateLaneToggle();
