@@ -98,6 +98,23 @@ group, the host groups offered on the page, and the refresh interval.
   `dc2_worker_xray2` then points straight at `dc2_master_xray2`. The badge still shows the margin, and the hover
   text lists the collapsed members. A member with other children stays, so no dependency is hidden. The option
   only appears when the graph has synthetic hosts.
+- **Kinds:** a host's `vars.kind` (e.g. `instance`, `ext`, `endpoint`, `project`, `worker`, `gateway`) is shown in
+  its hover text and matched by the host checklist's filter. Tick **Kinds** (kept in the address as `kind=show`)
+  to show it in front of each name, in gray: `endpoint / fca-nightly.alfadmz1.test.swsnet.ch`. Off by default; the
+  option only appears when some host has a kind.
+- **Lanes and segments** (standard layout): two settings group the graph so similar hosts sit together.
+  - **Lanes** (default `dc1, dc2`): host groups that split the graph into horizontal bands, drawn as dotted
+    outlines with the group's name. A host in one of them goes into its lane, a host in several into a lane for
+    that combination (`dc1 + dc2`), a host in none into "other". Each lane is laid out on its own, with the same
+    columns in every lane, so the dc1 and dc2 copies of a host line up; arrows between lanes cross the borders.
+    Wildcards work, e.g. `cluster-*` makes a lane per matching group.
+  - **Segments** (default `amber, green`): values of `vars.segment` from left to right. Hosts of a later segment are
+    placed right of every host of an earlier one, with a dashed divider and the segments' names between them.
+    Hosts of the later segment (and their parents) may move a level right for that; if a host of an earlier segment
+    depends on one of a later segment, they can't be kept apart, and no divider is drawn.
+
+  **Lanes** in the controls (kept in the address as `lanes=off` when unticked) switches both off; it only appears
+  when there are lanes or segments to draw. ELK and hybrid layouts don't draw them.
 - **Service problems:** a ring around a host's dot shows its worst service problem: red for critical, orange for
   warning, purple for unknown. The ring is solid while any problem is unhandled, and dashed and faded when all of
   them are acknowledged or in downtime. A legend in the bottom-left corner explains the colours.
@@ -249,6 +266,7 @@ apply Dependency "host-parent" for (parent in host.vars.parents) to Host {
    - **Web UI:** where host links open, Icinga Web 2 (monitoring) or Icinga DB Web;
    - **Default host group:** graphed until another is chosen on the page (default `synthetic`);
    - **Offered host groups:** the host groups that can be chosen on the page, one pattern per line (see below);
+   - **Lanes** and **Segments:** see [What the graph shows](#what-the-graph-shows);
    - **Refresh interval:** seconds between updates while the graph is open (default 15, at least 5).
 4. Save the changes, then open **Topology Graph** from the menu.
 

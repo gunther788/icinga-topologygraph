@@ -82,6 +82,22 @@ class ModuleconfigForm extends ConfigForm
             'required' => false,
         ]);
 
+        $this->addElement('text', 'graph_lanes', [
+            'label' => 'Lanes',
+            'description' => 'Host groups that split the graph into horizontal lanes, comma-separated; * matches any'
+                . ' characters. Hosts in several get a lane of their own, hosts in none an "other" lane',
+            'value' => 'dc1, dc2',
+            'required' => false,
+        ]);
+
+        $this->addElement('text', 'graph_segments', [
+            'label' => 'Segments',
+            'description' => 'Values of vars.segment, from left to right, comma-separated: hosts of a later segment are'
+                . ' placed right of those of the earlier ones, with a divider between them',
+            'value' => 'amber, green',
+            'required' => false,
+        ]);
+
         $this->addElement('number', 'graph_refresh', [
             'label' => 'Refresh interval',
             'description' => 'Seconds between updates while the graph is open (at least 5)',

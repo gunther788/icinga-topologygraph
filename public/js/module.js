@@ -118,10 +118,83 @@
     function structureOf(data) {
         const nodes = (data.nodes || []).map(n => [
             n.name, n.label, !!(n.member !== undefined ? n.member : n.synthetic), n.link,
-            n.aggregate ? [n.aggregate.mode, n.aggregate.needed, n.aggregate.members] : null
+            n.aggregate ? [n.aggregate.mode, n.aggregate.needed, n.aggregate.members] : null,
+            n.kind || null, n.segment || null, (n.groups || []).join(",")
         ]).sort();
         const links = (data.links || []).map(l => [l.source, l.target, l.redundancy_group || ""]).sort();
         return JSON.stringify([nodes, links]);
+    }
+
+    /**
+     * Each host's level: its distance from the hosts without children on the
+     * left. Hosts without children are level 0, and a parent sits one level
+     * past its deepest child, so parents with the same children always share
+     * a level and every arrow points to a higher one.
+     *
+     * rankOf (optional) gives a host's segment as an index into the segments
+     * from left to right (e.g. amber 0, green 1), or -1 for none. Hosts of a
+     * later segment are then pushed to levels past every host of the earlier
+     * ones, so a straight divider fits between them. If that can't work (a host
+     * of an earlier segment depends on one of a later segment), the plain
+     * levels are kept and `separated` is false.
+     *
+     * Returns {level: Map, highest, separated}.
+     */
+    function assignLevels(nodes, links, rankOf = null) {
+        const names = new Set(nodes.map(n => n.name));
+        const children = new Map(nodes.map(n => [n.name, []]));
+        links.forEach(l => {
+            if (names.has(l.source) && names.has(l.target)) children.get(l.source).push(l.target);
+        });
+        const compute = floor => {
+            const level = new Map();
+            const visiting = new Set();
+            const levelOf = name => {
+                if (level.has(name)) return level.get(name);
+                // Icinga rejects dependency cycles, but don't hang if one slips through
+                if (visiting.has(name)) return 0;
+                visiting.add(name);
+                const value = Math.max(Math.max(-1, ...children.get(name).map(levelOf)) + 1, floor(name));
+                visiting.delete(name);
+                level.set(name, value);
+                return value;
+            };
+            nodes.forEach(n => levelOf(n.name));
+            return level;
+        };
+        const plain = compute(() => 0);
+        const result = level => ({level, highest: Math.max(0, ...level.values())});
+        const ranks = rankOf ? nodes.map(n => rankOf(n)).filter(r => r >= 0) : [];
+        if (new Set(ranks).size < 2) return Object.assign(result(plain), {separated: false});
+
+        // Raise the floor of each segment past the levels of the earlier ones
+        // until nothing moves
+        const segmentCount = Math.max(...ranks) + 1;
+        const rank = new Map(nodes.map(n => [n.name, rankOf(n)]));
+        let floors = new Array(segmentCount).fill(0);
+        let level = plain;
+        for (let round = 0; round < nodes.length + 2; round++) {
+            const highestIn = new Array(segmentCount).fill(-1);
+            level.forEach((value, name) => {
+                const r = rank.get(name);
+                if (r >= 0) highestIn[r] = Math.max(highestIn[r], value);
+            });
+            const next = floors.map((_, r) => r ? Math.max(...highestIn.slice(0, r)) + 1 : 0);
+            if (next.every((value, r) => value === floors[r])) break;
+            floors = next;
+            level = compute(name => rank.get(name) >= 0 ? floors[rank.get(name)] : 0);
+        }
+        // Check: every segment strictly right of the earlier ones
+        const lowestIn = new Array(segmentCount).fill(Infinity), highestIn = new Array(segmentCount).fill(-Infinity);
+        level.forEach((value, name) => {
+            const r = rank.get(name);
+            if (r < 0) return;
+            lowestIn[r] = Math.min(lowestIn[r], value);
+            highestIn[r] = Math.max(highestIn[r], value);
+        });
+        const used = [...new Set(ranks)].sort((a, b) => a - b);
+        const separated = used.every((r, i) => !i || lowestIn[r] > highestIn[used[i - 1]]);
+        return Object.assign(result(separated ? level : plain), {separated});
     }
 
     /**
@@ -133,7 +206,7 @@
      * children. Rows are ordered with a few barycenter sweeps to reduce
      * crossing edges.
      */
-    function layout(nodes, links) {
+    function layout(nodes, links, options = {}) {
         const byName = new Map(nodes.map(n => [n.name, n]));
         const parents = new Map(nodes.map(n => [n.name, []]));
         const children = new Map(nodes.map(n => [n.name, []]));
@@ -144,28 +217,14 @@
             parents.get(l.target).push(l.source);
         });
 
-        // Levels count from the left: hosts without children are level 0, and
-        // a parent sits one level past its deepest child, so parents with the
-        // same children always share a column and every arrow points right.
-        // Columns are numbered from the right (column 0 is the rightmost), so
-        // a host's column is the highest level minus its own.
-        const level = new Map();
-        const visiting = new Set();
-        const levelOf = name => {
-            if (level.has(name)) return level.get(name);
-            // Icinga rejects dependency cycles, but don't hang if one slips through
-            if (visiting.has(name)) return 0;
-            visiting.add(name);
-            const value = Math.max(-1, ...children.get(name).map(levelOf)) + 1;
-            visiting.delete(name);
-            level.set(name, value);
-            return value;
-        };
-        nodes.forEach(n => levelOf(n.name));
-        const highest = Math.max(0, ...level.values());
+        // Columns are numbered from the right (column 0 is the rightmost), so a
+        // host's column is the highest level minus its own (see assignLevels)
+        // (options.level and options.highest: levels worked out for a larger
+        // graph, e.g. all lanes, so every lane has the same columns)
+        const {level, highest} = options.level ? options : assignLevels(nodes, links);
         const layer = new Map(nodes.map(n => [n.name, highest - level.get(n.name)]));
 
-        const layerCount = Math.max(0, ...layer.values()) + 1;
+        const layerCount = highest + 1;
         const columns = Array.from({length: layerCount}, () => []);
         nodes
             .slice()
@@ -292,8 +351,8 @@
      *
      * Returns {coords, boxes, edges, width, height, top}.
      */
-    function computeLayout(nodes, links, avail) {
-        const {columns, layerCount} = layout(nodes, links);
+    function computeLayout(nodes, links, avail, options = {}) {
+        const {columns, layerCount} = layout(nodes, links, options);
 
         const nodeNames = new Set(nodes.map(n => n.name));
         const validLinks = links.filter(l => nodeNames.has(l.source) && nodeNames.has(l.target));
@@ -304,6 +363,15 @@
             parentsOf.get(l.target).push(l.source);
         });
         const rightmost = new Set(columns[0]);
+        // Boxes are formed from all of a host's parents and children, also
+        // those outside this graph (options.allLinks: the other lanes), so an
+        // arrow from a box to another lane belongs to every host in it
+        const groupParentsOf = new Map(nodes.map(n => [n.name, []]));
+        const groupChildrenOf = new Map(nodes.map(n => [n.name, []]));
+        (options.allLinks || validLinks).forEach(l => {
+            if (groupChildrenOf.has(l.source)) groupChildrenOf.get(l.source).push(l.target);
+            if (groupParentsOf.has(l.target)) groupParentsOf.get(l.target).push(l.source);
+        });
         // Alternative parents (in a redundancy group) each keep their own
         // arrow, so they are never boxed with others
         const alternative = new Set(validLinks.filter(l => l.redundancy_group && !isMembership(nodes, l)).map(l => l.source));
@@ -312,7 +380,7 @@
         // (hosts without parents in a level further left too; those in the
         // rightmost column are grouped below)
         siblingGroups(nodes.map(n => n.name).filter(name => !alternative.has(name) && !rightmost.has(name)),
-            parentsOf, childrenOf, true).forEach(names => {
+            groupParentsOf, groupChildrenOf, true).forEach(names => {
             const group = {names, children: childrenOf.get(names[0]).slice()};
             names.forEach(name => siblingOf.set(name, group));
         });
@@ -334,24 +402,30 @@
         // Measure labels so each column leaves room for its text
         const labelWidth = measureLabels(nodes);
         const widest = names => Math.max(0, ...names.map(name => labelWidth.get(name)));
+        // A left level's width: its widest name, or the width every lane uses
+        const columnWidth = (col, names) => Math.max(widest(names), (options.columnWidths || [])[col] || 0);
 
         // Rightmost hosts grouped by their exact set of children
         const groupsByKey = new Map();
         columns[0].forEach(name => {
-            const key = childrenOf.get(name).slice().sort().join("\0") + (alternative.has(name) ? "\u0002" + name : "");
+            const key = groupChildrenOf.get(name).slice().sort().join("\0") + (alternative.has(name) ? "\u0002" + name : "");
             if (!groupsByKey.has(key)) groupsByKey.set(key, []);
             groupsByKey.get(key).push(name);
         });
         const rawGroups = [];
-        let looseNames = [];
-        groupsByKey.forEach((names, key) => {
+        // Groups without children here go last, one box per group
+        const looseGroups = [];
+        groupsByKey.forEach(names => {
             names.sort((a, b) => d3.ascending(a, b));
-            if (key === "") {
-                looseNames = names;
-            } else {
-                rawGroups.push({names, children: childrenOf.get(names[0]).slice()});
-            }
+            const children = childrenOf.get(names[0]).slice();
+            if (children.length) rawGroups.push({names, children});
+            else looseGroups.push(names);
         });
+        const looseChunks = rows => [].concat(...looseGroups.map(names => {
+            const chunks = [];
+            for (let i = 0; i < names.length; i += rows) chunks.push(names.slice(i, i + rows));
+            return chunks;
+        }));
 
         // Choose the height of the rightmost sub-columns (in rows). Estimate the
         // diagram's size for each candidate and take the one that shows it
@@ -360,7 +434,7 @@
         const otherMax = Math.max(0, ...columns.slice(1).map(c => c.length));
         let leftWidth = 0;
         for (let col = layerCount - 1; col >= 1; col--) {
-            leftWidth += widest(columns[col]) + LABEL_OFFSET + BASE.columnGap;
+            leftWidth += columnWidth(col, columns[col]) + LABEL_OFFSET + BASE.columnGap;
         }
         const estimate = rows => {
             const subs = [];
@@ -377,22 +451,19 @@
                     current.names.push(...piece);
                 }
             });
-            for (let i = 0; i < looseNames.length; i += rows) {
-                const chunk = looseNames.slice(i, i + rows);
-                subs.push({used: chunk.length, names: chunk});
-            }
+            looseChunks(rows).forEach(chunk => subs.push({used: chunk.length, names: chunk}));
             const rightWidth = d3.sum(subs, s => widest(s.names) + LABEL_OFFSET)
                 + Math.max(0, subs.length - 1) * BASE.subColumnGap;
             const usedRows = Math.max(otherMax, ...subs.map(s => s.used));
             return {
-                linkedSubColumns: subs.length - Math.ceil(looseNames.length / rows),
+                linkedSubColumns: subs.length - looseChunks(rows).length,
                 width: PADDING + leftWidth + rightWidth + 5 + BOX_PAD_X + PADDING,
                 height: 2 * PADDING + Math.max(0, usedRows - 1) * BASE.rowHeight + 8
             };
         };
         const neededRows = d3.sum(rawGroups, g => g.names.length) + Math.max(0, rawGroups.length - 1);
         const lowest = Math.max(layerCount > 1 ? otherMax : 1, 2);
-        const highest = Math.min(Math.max(lowest, neededRows, looseNames.length), lowest + 400);
+        const highest = Math.min(Math.max(lowest, neededRows, ...looseGroups.map(names => names.length)), lowest + 400);
         let maxRows = lowest;
         if (avail && avail.width > 0 && avail.height > 0) {
             const targetAspect = avail.width / avail.height;
@@ -439,7 +510,7 @@
 
             // Left levels: deepest first, each starting centred against maxRows
             for (let col = layerCount - 1; col >= 1; col--) {
-                x += widest(order[col]) + LABEL_OFFSET;
+                x += columnWidth(col, order[col]) + LABEL_OFFSET;
                 const offset = (maxRows - order[col].length) / 2;
                 order[col].forEach((name, i) => coords.set(name, {x, y: rowY(offset + i)}));
                 x += sp.columnGap;
@@ -568,12 +639,9 @@
             alignLeft(name => rightmost.has(name) ? boxMiddle.get(name) : coords.get(name).y, 2);
 
             // Hosts with no children go last, in sub-columns of their own
-            for (let i = 0; i < looseNames.length; i += maxRows) {
-                const names = looseNames.slice(i, i + maxRows);
-                subColumns.push({
-                    groups: [{group: {names, children: []}, start: Math.floor((maxRows - names.length) / 2)}]
-                });
-            }
+            looseChunks(maxRows).forEach(names => subColumns.push({
+                groups: [{group: {names, children: []}, start: Math.floor((maxRows - names.length) / 2)}]
+            }));
 
             const boxes = [];
             subColumns.forEach((column, k) => {
@@ -815,8 +883,9 @@
         // most 1.25x and the gaps between levels to at most 1.75x. On a large
         // screen the rest is left as margin around the (centred) diagram
         // rather than pulling the lists apart.
+        // (not for lanes, options.fixed: their columns must stay aligned)
         let geo = bestGeo;
-        if (avail && avail.width > 0 && avail.height > 0) {
+        if (avail && avail.width > 0 && avail.height > 0 && !options.fixed) {
             const sp = Object.assign({}, BASE);
             const levelGaps = (layerCount - 1) * BASE.columnGap;
             const extraWidth = avail.width - geo.width;
@@ -836,13 +905,147 @@
         return {coords: geo.coords, boxes: geo.boxes, edges: geo.edges, width: geo.width, height: size.height, top: size.top};
     }
 
+    /** A glob (* any characters, ? one) as a regular expression */
+    function globRegex(pattern) {
+        return new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+    }
+
+    // Lanes: a band per lane across the whole width, with room for its label
+    const LANE_HEAD = 16, LANE_GAP = 14;
+
+    /**
+     * The standard layout, with lanes and segments.
+     *
+     * options.laneOf(node): the host's lane, {key, label, order}; with two or
+     * more lanes, each is laid out on its own (computeLayout) in a horizontal
+     * band, with the same columns everywhere, and the bands are stacked.
+     * options.rankOf(node) and options.segments: segments from left to right
+     * (see assignLevels); when they can be kept apart, a vertical divider is
+     * drawn between them.
+     *
+     * Returns computeLayout's result plus lanes: [{label, y0, y1}] and
+     * dividers: [{x, left, right}].
+     */
+    function computeStandardLayout(nodes, links, avail, options = {}) {
+        const names = new Set(nodes.map(n => n.name));
+        const validLinks = links.filter(l => names.has(l.source) && names.has(l.target) && l.source !== l.target);
+        const levels = assignLevels(nodes, validLinks, options.rankOf);
+
+        const laneByKey = new Map();
+        if (options.laneOf) {
+            nodes.forEach(n => {
+                const lane = options.laneOf(n);
+                if (!laneByKey.has(lane.key)) laneByKey.set(lane.key, Object.assign({nodes: []}, lane));
+                laneByKey.get(lane.key).nodes.push(n);
+            });
+        }
+        const lanes = [...laneByKey.values()].sort((a, b) => d3.ascending(a.order, b.order) || d3.ascending(a.key, b.key));
+
+        let geo;
+        if (lanes.length < 2) {
+            geo = computeLayout(nodes, validLinks, avail, levels);
+            geo.lanes = [];
+        } else {
+            geo = stackLanes(nodes, validLinks, avail, levels, lanes);
+        }
+
+        // Dividers between neighbouring segments that are kept apart
+        geo.dividers = [];
+        if (levels.separated) {
+            const labelWidth = measureLabels(nodes);
+            const boxOf = new Map();
+            geo.boxes.forEach(box => box.names.forEach(name => boxOf.set(name, box)));
+            const left = name => boxOf.has(name) ? boxOf.get(name).x0 : geo.coords.get(name).x - LABEL_OFFSET - labelWidth.get(name);
+            const right = name => boxOf.has(name) ? boxOf.get(name).x1 : geo.coords.get(name).x + 9;
+            const used = [...new Set(nodes.map(n => options.rankOf(n)).filter(r => r >= 0))].sort((a, b) => a - b);
+            used.slice(1).forEach((r, i) => {
+                const before = nodes.filter(n => options.rankOf(n) === used[i]).map(n => right(n.name));
+                const after = nodes.filter(n => options.rankOf(n) === r).map(n => left(n.name));
+                const a = Math.max(...before), b = Math.min(...after);
+                if (a < b) geo.dividers.push({x: (a + b) / 2, left: options.segments[used[i]], right: options.segments[r]});
+            });
+            // Room above the hosts for the segments' names (lanes have it already)
+            if (geo.dividers.length && !geo.lanes.length) {
+                geo.top -= 14;
+                geo.height += 14;
+            }
+        }
+        return geo;
+    }
+
+    /** Lay out each lane on its own with the same columns, and stack them */
+    function stackLanes(nodes, links, avail, levels, lanes) {
+        const labelWidth = measureLabels(nodes);
+        // Every left level as wide as its widest name in any lane
+        const columnWidths = [];
+        nodes.forEach(n => {
+            const col = levels.highest - levels.level.get(n.name);
+            if (col >= 1) columnWidths[col] = Math.max(columnWidths[col] || 0, labelWidth.get(n.name));
+        });
+        const coords = new Map(), boxes = [], edges = [], bands = [];
+        const laneOf = new Map();
+        let offset = 0, width = 0;
+        lanes.forEach(lane => {
+            const inLane = new Set(lane.nodes.map(n => n.name));
+            lane.nodes.forEach(n => laneOf.set(n.name, lane.key));
+            const area = avail && avail.width > 0 && avail.height > 0
+                ? {width: avail.width, height: avail.height * lane.nodes.length / nodes.length} : null;
+            const g = computeLayout(lane.nodes, links.filter(l => inLane.has(l.source) && inLane.has(l.target)), area,
+                {level: levels.level, highest: levels.highest, columnWidths, fixed: true, allLinks: links});
+            const dy = offset + LANE_HEAD - g.top;
+            const shift = p => ({x: p.x, y: p.y + dy});
+            g.coords.forEach((p, name) => coords.set(name, shift(p)));
+            g.boxes.forEach(box => boxes.push(Object.assign({}, box, {y0: box.y0 + dy, y1: box.y1 + dy})));
+            g.edges.forEach(e => edges.push(Object.assign({}, e, {source: shift(e.source), target: shift(e.target)})));
+            bands.push({label: lane.label, y0: offset, y1: offset + LANE_HEAD + g.height});
+            width = Math.max(width, g.width);
+            offset += LANE_HEAD + g.height + LANE_GAP;
+        });
+
+        // Arrows between lanes, like those within: from a parent's label or
+        // its box, to a child's dot or its sibling box, one per pair of boxes
+        const boxOf = new Map();
+        boxes.forEach(box => box.names.forEach(name => boxOf.set(name, box)));
+        const between = new Map();
+        links.filter(l => laneOf.get(l.source) !== laneOf.get(l.target)).forEach(l => {
+            const from = boxOf.get(l.source) || l.source;
+            const to = boxOf.has(l.target) && boxOf.get(l.target).sibling ? boxOf.get(l.target) : l.target;
+            if (!between.has(from)) between.set(from, new Map());
+            if (between.get(from).has(to)) {
+                mergeRedundancy(between.get(from).get(to), l);
+                return;
+            }
+            const p = coords.get(l.source), c = coords.get(l.target);
+            const children = typeof to === "string" ? [to] : to.names;
+            const edge = {
+                source: typeof from === "string"
+                    ? {x: p.x - LABEL_OFFSET - labelWidth.get(l.source) - 5, y: p.y}
+                    : {x: from.x0, y: (from.y0 + from.y1) / 2},
+                target: typeof to === "string" ? {x: c.x, y: c.y} : {x: to.x1, y: (to.y0 + to.y1) / 2},
+                child: children[0],
+                children,
+                parents: typeof from === "string" ? [from] : from.names
+            };
+            mergeRedundancy(edge, l);
+            between.get(from).set(to, edge);
+        });
+        between.forEach(targets => targets.forEach(edge => edges.push(edge)));
+
+        return {coords, boxes, edges, width, height: offset - LANE_GAP, top: 0, lanes: bands};
+    }
+
     // Label widths as drawn (bold for group members, italic for the rest),
     // with the badge of a synthetic host
     function measureLabels(nodes) {
         const ctx = document.createElement("canvas").getContext("2d");
         return new Map(nodes.map(n => {
             ctx.font = ((n.inGroup !== undefined ? n.inGroup : n.synthetic) ? "bold" : "italic") + " " + FONT_SIZE + "px sans-serif";
-            const text = ctx.measureText(n.label).width;
+            let text = ctx.measureText(n.label).width;
+            // The kind in front of the name ("endpoint / "), when shown
+            if (n.kindLabel) {
+                ctx.font = FONT_SIZE + "px sans-serif";
+                text += ctx.measureText(n.kindLabel).width;
+            }
             return [n.name, n.aggregate ? text + BADGE_GAP + badgeWidth(ctx, n.aggregate) : text];
         }));
     }
@@ -1258,6 +1461,8 @@
             hostgroups: params.getAll("hostgroup"),
             notifiedOnly: params.get("services") === "notified",
             collapsed: params.get("members") === "collapsed",
+            showKinds: params.get("kind") === "show",
+            lanes: params.get("lanes") !== "off",
             layout: ["elk", "hybrid"].includes(params.get("layout")) ? params.get("layout") : "standard"
         };
     };
@@ -1268,11 +1473,15 @@
         url.searchParams.delete("hostgroup");
         url.searchParams.delete("services");
         url.searchParams.delete("members");
+        url.searchParams.delete("kind");
+        url.searchParams.delete("lanes");
         url.searchParams.delete("layout");
         state.hosts.forEach(name => url.searchParams.append("host", name));
         (state.hostgroups || []).forEach(name => url.searchParams.append("hostgroup", name));
         if (state.notifiedOnly) url.searchParams.append("services", "notified");
         if (state.collapsed) url.searchParams.append("members", "collapsed");
+        if (state.showKinds) url.searchParams.append("kind", "show");
+        if (state.lanes === false) url.searchParams.append("lanes", "off");
         if (state.layout && state.layout !== "standard") url.searchParams.append("layout", state.layout);
         if (url.href !== window.location.href) {
             // Replace rather than push: Icinga keeps its own history entries,
@@ -1605,9 +1814,13 @@
             const selectionNames = () => selected;
             let notifiedOnly = urlState.notifiedOnly; // ignore services with notifications disabled
             let collapsed = urlState.collapsed; // synthetic hosts' members folded into them
+            let showKinds = urlState.showKinds; // vars.kind in front of the names
+            let lanesOn = urlState.lanes; // lanes and segments (standard layout)
+            let lanePatterns = []; // host group patterns that make lanes, from the settings
+            let segments = []; // vars.segment values from left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
             let layout = urlState.layout; // "standard", "elk" or "hybrid"
-            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, layout}, container);
+            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, layout}, container);
             // The service summary to show: all services, or only those with
             // notifications enabled (falls back if the server doesn't send it)
             const serviceSummary = d => notifiedOnly && d.services_notified !== undefined ? d.services_notified : d.services;
@@ -1624,6 +1837,24 @@
                 const shown = names.filter(name => base.nodes.some(n => n.name === name));
                 return shown.length ? subsetAbove(base, shown) : base;
             };
+
+            // Lanes from host groups and segments from vars.segment (standard
+            // layout only; see computeStandardLayout)
+            const laneOf = n => {
+                const matched = [];
+                lanePatterns.forEach(pattern => {
+                    const re = globRegex(pattern);
+                    (n.groups || []).filter(g => re.test(g)).sort().forEach(g => { if (!matched.includes(g)) matched.push(g); });
+                });
+                if (!matched.length) return {key: "", label: "other", order: 2000};
+                if (matched.length > 1) return {key: matched.join(" + "), label: matched.join(" + "), order: 1000};
+                return {key: matched[0], label: matched[0], order: lanePatterns.findIndex(p => globRegex(p).test(matched[0]))};
+            };
+            const rankOf = n => n.segment ? segments.indexOf(String(n.segment).toLowerCase()) : -1;
+            const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
+            const layoutRegions = () => lanesOn && layout === "standard"
+                ? {laneOf: lanePatterns.length ? laneOf : null, rankOf: segments.length ? rankOf : null, segments}
+                : {};
 
             // Re-layouts animate from the previous positions (unless the
             // viewer asked their system for reduced motion)
@@ -1642,7 +1873,8 @@
                 // Drawn as a member (bold, solid dot, blue arrows): hosts in the
                 // graphed host groups (older servers called this "synthetic")
                 const nodes = (data.nodes || []).map(n => Object.assign({}, n, {
-                    inGroup: !!(n.member !== undefined ? n.member : n.synthetic)
+                    inGroup: !!(n.member !== undefined ? n.member : n.synthetic),
+                    kindLabel: showKinds && n.kind ? n.kind + " / " : ""
                 }));
                 const links = data.links || [];
                 emptyMessage.hidden = nodes.length > 0;
@@ -1659,7 +1891,7 @@
                     return;
                 }
 
-                const standard = () => computeLayout(nodes, links, area);
+                const standard = () => computeStandardLayout(nodes, links, area, layoutRegions());
                 const current = () => token === drawToken && viewport.isConnected;
                 const laying = `Laying out ${nodes.length} host${nodes.length === 1 ? "" : "s"}\u2026`;
                 // The current drawing stays until the new layout is ready. Show
@@ -1792,6 +2024,50 @@
 
                 // Boxes stay unfilled so an edge from an outer box can be followed
                 // across inner ones back to where it starts
+                // Lanes (dotted bands with their label) and the dividers between
+                // segments, behind everything else
+                const regions = content.append("g").attr("class", "topologygraph-regions");
+                (geo.lanes || []).forEach(band => {
+                    regions.append("rect")
+                        .attr("class", "topologygraph-lane")
+                        .attr("x", 4)
+                        .attr("y", band.y0 + 2)
+                        .attr("width", Math.max(0, geo.width - 8))
+                        .attr("height", Math.max(0, band.y1 - band.y0 - 4))
+                        .attr("rx", 10)
+                        .attr("fill", "none")
+                        .attr("stroke", textColor)
+                        .attr("stroke-opacity", 0.35)
+                        .attr("stroke-dasharray", "3,4");
+                    regions.append("text")
+                        .attr("class", "topologygraph-lane-label")
+                        .attr("x", 14)
+                        .attr("y", band.y0 + 14)
+                        .attr("font-size", 11)
+                        .attr("fill", textColor)
+                        .attr("fill-opacity", 0.7)
+                        .text(band.label);
+                });
+                (geo.dividers || []).forEach(divider => {
+                    const y0 = geo.top + 2, y1 = geo.top + geo.height - 2;
+                    regions.append("line")
+                        .attr("class", "topologygraph-divider")
+                        .attr("x1", divider.x).attr("x2", divider.x)
+                        .attr("y1", y0).attr("y2", y1)
+                        .attr("stroke", textColor)
+                        .attr("stroke-opacity", 0.4)
+                        .attr("stroke-dasharray", "6,4");
+                    [[divider.left, "end", -6], [divider.right, "start", 6]].forEach(([label, anchor, dx]) => regions.append("text")
+                        .attr("class", "topologygraph-divider-label")
+                        .attr("x", divider.x + dx)
+                        .attr("y", y0 + 10)
+                        .attr("text-anchor", anchor)
+                        .attr("font-size", 11)
+                        .attr("fill", textColor)
+                        .attr("fill-opacity", 0.7)
+                        .text(label));
+                });
+
                 const boxRects = content.append("g")
                     .attr("fill", "none")
                     .attr("stroke", textColor)
@@ -1874,7 +2150,23 @@
                     .attr("text-anchor", "end")
                     .attr("font-weight", d => d.inGroup ? "bold" : "normal")
                     .attr("font-style", d => d.inGroup ? "normal" : "italic")
-                    .text(d => d.label);
+                    .each(function (d) {
+                        const text = d3.select(this);
+                        if (!d.kindLabel) {
+                            text.text(d.label);
+                            return;
+                        }
+                        // The kind first, muted, so the names stand out
+                        text.append("tspan")
+                            .attr("class", "topologygraph-kind")
+                            .attr("font-size", FONT_SIZE)
+                            .attr("font-weight", "normal")
+                            .attr("font-style", "normal")
+                            .attr("fill", textColor)
+                            .attr("fill-opacity", 0.6)
+                            .text(d.kindLabel);
+                        text.append("tspan").text(d.label);
+                    });
 
                 // Size each plate to its name as drawn
                 const labelLeft = new Map();
@@ -1911,6 +2203,8 @@
                             + (d.in_downtime ? ", in downtime" : ""),
                         stateName(d) === "unreachable" ? "(down because a parent is down)" : null,
                         servicesText(serviceSummary(d), notifiedOnly),
+                        d.kind ? "kind: " + d.kind : null,
+                        d.segment ? "segment: " + d.segment : null,
                         d.zone ? "zone: " + d.zone : null,
                         d.aggregate ? d.aggregate.mode + ": needs " + aggregateText(d.aggregate)
                             + (d.aggregate.sources ? " (sources: " + d.aggregate.sources + ")" : "") : null,
@@ -2157,7 +2451,7 @@
                 if (structure !== pickerFor) {
                     pickerFor = structure;
                     const hosts = hostsWithoutChildren(fullData);
-                    list.replaceChildren(...hosts.map(n => checkboxRow(n.name, n.label, n.label + " " + n.name)));
+                    list.replaceChildren(...hosts.map(n => checkboxRow(n.name, n.label, n.label + " " + n.name + " " + (n.kind || ""))));
                     pickerButton.hidden = !hosts.length;
                     filterList();
                 }
@@ -2301,6 +2595,42 @@
             });
             collapseToggle.append(collapseBox, " Collapse members");
 
+            // Option: the kind (vars.kind) in front of each name
+            const kindToggle = document.createElement("label");
+            kindToggle.className = "topologygraph-toggle topologygraph-kinds";
+            kindToggle.title = "Show each host's kind (vars.kind) in front of its name";
+            kindToggle.hidden = true;
+            const kindBox = document.createElement("input");
+            kindBox.type = "checkbox";
+            kindBox.checked = showKinds;
+            kindBox.addEventListener("change", () => {
+                showKinds = kindBox.checked;
+                updateUrl();
+                draw(null);
+            });
+            kindToggle.append(kindBox, " Kinds");
+
+            // Option: lanes by host group and the segment divider
+            const laneToggle = document.createElement("label");
+            laneToggle.className = "topologygraph-toggle topologygraph-lanes";
+            laneToggle.hidden = true;
+            const laneBox = document.createElement("input");
+            laneBox.type = "checkbox";
+            laneBox.checked = lanesOn;
+            laneBox.addEventListener("change", () => {
+                lanesOn = laneBox.checked;
+                updateUrl();
+                draw(null);
+            });
+            laneToggle.append(laneBox, " Lanes");
+            const updateLaneToggle = () => {
+                laneBox.disabled = layout !== "standard";
+                laneToggle.title = laneBox.disabled
+                    ? "Lanes and segments are drawn in the standard layout only"
+                    : "Lanes by host group (" + lanePatterns.join(", ") + ") and the divider between segments ("
+                        + segments.join(", ") + ")";
+            };
+
             // Layout engine: the module's own, ELK (loaded on first use), or the
             // hybrid of the two (ELK, with the rightmost column wrapped)
             const layoutPicker = document.createElement("select");
@@ -2315,11 +2645,12 @@
             layoutPicker.value = layout;
             layoutPicker.addEventListener("change", () => {
                 layout = layoutPicker.value;
+                updateLaneToggle();
                 updateUrl();
                 draw(null);
             });
 
-            controls.append(layoutPicker, notifiedToggle, collapseToggle, groupButton, pickerButton);
+            controls.append(layoutPicker, notifiedToggle, collapseToggle, kindToggle, laneToggle, groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
             const isFullscreen = () =>
@@ -2594,6 +2925,13 @@
                         : "";
                     // Only offered when there is something to collapse
                     collapseToggle.hidden = !fullData.nodes.some(n => n.aggregate);
+                    // Kinds and lanes only when there is something to show
+                    lanePatterns = (data.lanes || []).map(String).filter(Boolean);
+                    segments = (data.segments || []).map(s => String(s).toLowerCase()).filter(Boolean);
+                    kindToggle.hidden = !fullData.nodes.some(n => n.kind);
+                    laneToggle.hidden = !(laneKeys(fullData).size > 1
+                        || new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size > 1);
+                    updateLaneToggle();
                     withinLegend.textContent = graphedGroups.length > 1 ? "in groups" : "in group";
                     updateGroupPicker();
                     updatePicker();

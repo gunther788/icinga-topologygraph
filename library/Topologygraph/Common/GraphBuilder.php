@@ -234,6 +234,17 @@ final class GraphBuilder
      * @param array      $aggregates Per synthetic host, Aggregation::summary(); null: worked out
      *                               here from $hosts alone (no member_groups, no health results)
      */
+    const KIND_VAR = 'kind';
+    const SEGMENT_VAR = 'segment';
+
+    /** A host variable that is a non-empty string, else null */
+    private static function stringVar($attrs, $name)
+    {
+        $value = $attrs['vars'][$name] ?? null;
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : null;
+    }
+
     public static function build(array $selection, array $hosts, $services, $hostPath, $aggregates = null)
     {
         $hostsByName = [];
@@ -280,6 +291,10 @@ final class GraphBuilder
                 'aggregate'    => $aggregates[$name] ?? null,
                 // Host groups the host is in, for selecting a subset by group
                 'groups'       => array_values(array_map('strval', (array) ($attrs['groups'] ?? []))),
+                // What the host is (vars.kind, e.g. "endpoint") and its network
+                // segment (vars.segment, e.g. "amber"), for labels and the layout
+                'kind'         => self::stringVar($attrs, self::KIND_VAR),
+                'segment'      => self::stringVar($attrs, self::SEGMENT_VAR),
                 'link'         => $hostPath . rawurlencode($name)
             ];
         }

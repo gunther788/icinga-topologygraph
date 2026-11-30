@@ -94,6 +94,8 @@ final class GraphExplain
                 'drawn_as'     => $member ? 'member' : 'outside',
                 'why_drawn'    => $why,
                 'groups'       => $node['groups'],
+                'kind'         => $node['kind'] ?? null,
+                'segment'      => $node['segment'] ?? null,
                 'parents'      => $parents[$name] ?? [],
                 'children'     => $children[$name] ?? [],
                 'shown'        => ! $hosts || isset($whyShown[$name]),
