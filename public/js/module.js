@@ -83,6 +83,11 @@
         return "degraded";
     }
 
+    // A host drawn for several host objects (sources): a dot each, this far
+    // apart, between its name and its own dot
+    const SOURCE_STEP = 20;
+    const extraSources = n => n.sources ? n.sources.length - 1 : 0;
+
     // Room for the badge left of a synthetic host's name, at its widest
     const BADGE_FONT = 10;
     const BADGE_GAP = 6;
@@ -119,7 +124,8 @@
         const nodes = (data.nodes || []).map(n => [
             n.name, n.label, !!(n.member !== undefined ? n.member : n.synthetic), n.link,
             n.aggregate ? [n.aggregate.mode, n.aggregate.needed, n.aggregate.members] : null,
-            n.kind || null, n.segment || null, (n.groups || []).join(",")
+            n.kind || null, n.segment || null, (n.groups || []).join(","),
+            n.sources ? n.sources.map(source => source.name) : null
         ]).sort();
         const links = (data.links || []).map(l => [l.source, l.target, l.redundancy_group || ""]).sort();
         return JSON.stringify([nodes, links]);
@@ -1046,6 +1052,7 @@
                 ctx.font = FONT_SIZE + "px sans-serif";
                 text += ctx.measureText(n.kindLabel).width;
             }
+            text += extraSources(n) * SOURCE_STEP;
             return [n.name, n.aggregate ? text + BADGE_GAP + badgeWidth(ctx, n.aggregate) : text];
         }));
     }
@@ -1062,6 +1069,56 @@
         return nodes
             .filter(n => !hasChildren.has(n.name))
             .sort((a, b) => d3.ascending(a.label, b.label));
+    }
+
+    /**
+     * Host objects with the same real host (vars.real_host, e.g. "acme",
+     * "acme-stag" and "acme-cloud", the same machine checked from several
+     * zones) drawn as one: the object named like the real host (else the
+     * first by name) keeps its row, the others become extra dots next to it
+     * (node.sources, the home object first), and their dependencies move to it.
+     */
+    function mergeSources(data) {
+        const nodes = data.nodes || [], links = data.links || [];
+        const byReal = new Map();
+        nodes.forEach(n => {
+            const real = n.real_host || n.name;
+            if (!byReal.has(real)) byReal.set(real, []);
+            byReal.get(real).push(n);
+        });
+        const homeOf = new Map();
+        const merged = [];
+        byReal.forEach((group, real) => {
+            if (group.length < 2) {
+                merged.push(group[0]);
+                return;
+            }
+            group.sort((a, b) => d3.ascending(a.name, b.name));
+            const home = group.find(n => n.name === real) || group[0];
+            const sources = [home].concat(group.filter(n => n !== home));
+            sources.forEach(n => homeOf.set(n.name, home.name));
+            merged.push(Object.assign({}, home, {
+                sources,
+                // A host group of any of its objects counts (e.g. for lanes)
+                groups: [...new Set([].concat(...sources.map(n => n.groups || [])))]
+            }));
+        });
+        if (!homeOf.size) return data;
+
+        const to = name => homeOf.get(name) || name;
+        const seen = new Map();
+        links.forEach(l => {
+            const source = to(l.source), target = to(l.target);
+            if (source === target) return;
+            const key = source + "\0" + target;
+            if (!seen.has(key)) {
+                seen.set(key, Object.assign({}, l, {source, target}));
+            } else if ((seen.get(key).redundancy_group || null) !== (l.redundancy_group || null)) {
+                // Required by one of the objects: required
+                delete seen.get(key).redundancy_group;
+            }
+        });
+        return Object.assign({}, data, {nodes: merged, links: [...seen.values()]});
     }
 
     /**
@@ -1827,8 +1884,23 @@
                     .attr("fill", background || "none")
                     .attr("rx", 2);
 
+                // Extra dots for a host's other objects (see mergeSources), each
+                // with its own state, service ring and hover text
+                const sourceDots = node.filter(d => extraSources(d) > 0).selectAll("g.topologygraph-source")
+                    // (looked up through the host on each refresh, which replaces its sources)
+                    .data(d => d.sources.slice(1).map((_, i) => ({owner: d, index: i + 1, x: -(i + 1) * SOURCE_STEP})))
+                    .join("g")
+                    .attr("class", "topologygraph-source")
+                    .attr("transform", s => `translate(${s.x},0)`);
+                const sourceTitles = sourceDots.append("title");
+                const sourceRings = sourceDots.append("circle")
+                    .attr("r", 8.5)
+                    .attr("fill", "none")
+                    .attr("stroke-width", 2);
+                const sourceCircles = sourceDots.append("circle").attr("r", 5);
+
                 const labels = node.append("text")
-                    .attr("x", -LABEL_OFFSET)
+                    .attr("x", d => -LABEL_OFFSET - extraSources(d) * SOURCE_STEP)
                     .attr("dy", "0.32em")
                     .attr("text-anchor", "end")
                     .attr("font-weight", d => d.inGroup ? "bold" : "normal")
@@ -1886,6 +1958,7 @@
                             + (d.in_downtime ? ", in downtime" : ""),
                         stateName(d) === "unreachable" ? "(down because a parent is down)" : null,
                         servicesText(serviceSummary(d), notifiedOnly),
+                        d.sources ? "objects: " + d.sources.map(s => s.name + " (" + stateName(s) + ")").join(", ") : null,
                         d.kind ? "kind: " + d.kind : null,
                         d.segment ? "segment: " + d.segment : null,
                         d.zone ? "zone: " + d.zone : null,
@@ -1929,6 +2002,23 @@
                             .attr("stroke", badgeColour(d))
                             .attr("stroke-opacity", aggregateHealth(d.aggregate) === "ok" ? 0.45 : 1);
                     });
+                    const src = s => (s.owner.sources || [])[s.index] || {};
+                    sourceTitles.text(s => [
+                        src(s).name,
+                        "state: " + stateName(src(s))
+                            + (src(s).acknowledged ? ", acknowledged" : "")
+                            + (src(s).in_downtime ? ", in downtime" : ""),
+                        servicesText(serviceSummary(src(s)), notifiedOnly),
+                        src(s).zone ? "zone: " + src(s).zone : null
+                    ].filter(Boolean).join("\n"));
+                    sourceRings
+                        .attr("display", s => ringState(src(s)) ? null : "none")
+                        .attr("stroke", s => COLOURS[ringState(src(s))] || "none")
+                        .attr("stroke-dasharray", s => allHandled(src(s)) ? "2,2" : null)
+                        .attr("stroke-opacity", s => allHandled(src(s)) ? 0.6 : 1);
+                    sourceCircles
+                        .attr("fill", s => stateColor(src(s)))
+                        .attr("fill-opacity", s => isHandled(src(s)) ? 0.45 : 1);
                     circles
                         .attr("fill", d => stateColor(d))
                         .attr("fill-opacity", d => isHandled(d) ? 0.45 : 1);
@@ -2003,6 +2093,7 @@
                             shown.services = n.services;
                             shown.services_notified = n.services_notified;
                             shown.aggregate = n.aggregate;
+                            shown.sources = n.sources;
                         });
                         applyStates();
                     },
@@ -2575,7 +2666,8 @@
                 // are unchanged, else re-lay out (keeping the user's view,
                 // unless other host groups were chosen: reset)
                 setData: (data, reset) => {
-                    fullData = {nodes: data.nodes || [], links: data.links || []};
+                    // Host objects of one real host share a row
+                    fullData = mergeSources({nodes: data.nodes || [], links: data.links || []});
                     hasData = true;
                     if (reset) userMoved = false;
                     // Older servers sent one host group, and nothing to choose from

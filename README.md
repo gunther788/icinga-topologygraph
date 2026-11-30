@@ -78,6 +78,12 @@ group, the host groups offered on the page, and the refresh interval.
   sources combine: `best` (default: up if any source is up), `worst`, `majority`, or `home` (the object with
   `vars.home = true`, else the one named like the real host; `best` while it has no result).
 
+  **One row per real host:** host objects with the same `vars.real_host` share one row, under the name of the
+  object named like the real host (else the first by name), anywhere in the graph, not only as members. Each of the
+  other objects gets a dot of its own next to the name, with its own state colour, service ring and hover text, so
+  `acme`, `acme-stag` and `acme-cloud` take one row with three dots. Their dependencies move to that row; the host's
+  hover text lists every object and its state.
+
   The counts come from the aggregator itself when it has written its result: the performance data
   `healthy=<n>;;<required>:;0;<total>` of the synthetic host's `health` service. The hover text then also shows
   the aggregator's result line. Without it, the counts are worked out here from the sources' host states by the

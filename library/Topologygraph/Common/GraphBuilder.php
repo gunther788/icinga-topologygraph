@@ -295,6 +295,9 @@ final class GraphBuilder
                 // segment (vars.segment, e.g. "amber"), for labels and the layout
                 'kind'         => self::stringVar($attrs, self::KIND_VAR),
                 'segment'      => self::stringVar($attrs, self::SEGMENT_VAR),
+                // The machine behind the host object (vars.real_host): host
+                // objects with the same one are drawn as one row, a dot each
+                'real_host'    => self::stringVar($attrs, Aggregation::REAL_HOST),
                 'link'         => $hostPath . rawurlencode($name)
             ];
         }

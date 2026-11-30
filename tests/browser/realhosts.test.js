@@ -64,3 +64,56 @@ test('collapsing hides every source', async () => {
         await close();
     }
 });
+
+// The same sample with vars.real_host on the extra objects, as the server sends it
+function withRealHosts() {
+    const data = fixture('realhosts');
+    data.nodes.forEach(n => {
+        const m = /^(.*)-(stag|cloud)$/.exec(n.name);
+        if (m) n.real_host = m[1];
+    });
+    return data;
+}
+
+const rows = page => page.evaluate(() => [...document.querySelectorAll('.topologygraph-viewport svg a')].map(a => ({
+    name: a.getAttribute('href').slice(1),
+    dots: [...a.querySelectorAll('g.topologygraph-source')].map(g => ({
+        name: g.querySelector('title').textContent.split('\n')[0],
+        fill: g.querySelector('circle:last-of-type').getAttribute('fill')
+    })),
+    labelRight: a.querySelector('text').getBBox().x + a.querySelector('text').getBBox().width,
+    title: a.querySelector('title').textContent
+})));
+
+test('host objects of one real host share a row, with a dot each', async () => {
+    const {page, errors, close} = await open({data: withRealHosts()});
+    try {
+        const r = await rows(page);
+        assert.deepEqual(r.map(x => x.name).sort(), ['acme', 'fca', 'portal', 'ra', 'shop'], 'one row per real host');
+        const acme = r.find(x => x.name === 'acme');
+        assert.deepEqual(acme.dots, [{name: 'acme-stag', fill: '#ff5566'}], 'acme-stag is a red dot next to acme');
+        assert.ok(acme.labelRight < -20, 'the name moves left of the extra dot');
+        assert.match(acme.title, /^objects: acme \(up\), acme-stag \(down\)$/m);
+        assert.deepEqual((await look(page)).membership, [['acme', 'portal', 'ra']], 'the membership line now leaves from three rows');
+        assert.equal((await look(page)).badge, '3 of 3 · 3 up', 'counts unchanged');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('a live update recolours the extra dots in place', async () => {
+    const data = withRealHosts();
+    const {page, server, close} = await open({data, clock: true});
+    try {
+        const fresh = JSON.parse(JSON.stringify(data));
+        fresh.nodes.find(n => n.name === 'acme-stag').state = 0;
+        server.data = fresh;
+        await page.clock.runFor(15000);
+        await page.waitForTimeout(200);
+        const acme = (await rows(page)).find(x => x.name === 'acme');
+        assert.deepEqual(acme.dots, [{name: 'acme-stag', fill: '#44bb77'}]);
+    } finally {
+        await close();
+    }
+});
