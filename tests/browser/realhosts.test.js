@@ -17,22 +17,19 @@ const look = page => page.evaluate(() => {
     };
 });
 
-for (const layout of ['standard', 'elk']) {
-    test(`${layout}: every source of a member is drawn as a member, boxed together`, async () => {
-        const {page, errors, close} = await open({data: fixture('realhosts'), query: layout === 'standard' ? '' : '?layout=elk'});
-        try {
-            await page.waitForTimeout(layout === 'standard' ? 0 : 800);
-            const v = await look(page);
-            assert.deepEqual(v.membership, [['acme', 'acme-stag', 'portal', 'portal-cloud', 'ra', 'ra-stag']],
-                'one membership line from the box of all sources');
-            assert.equal(v.forks, 0, 'the Member dependencies\' redundancy groups are membership, not alternatives');
-            assert.equal(v.badge, '3 of 3 · 3 up', 'counted per real host, from the aggregator');
-            assert.deepEqual(errors, []);
-        } finally {
-            await close();
-        }
-    });
-}
+test(`every source of a member is drawn as a member, boxed together`, async () => {
+    const {page, errors, close} = await open({data: fixture('realhosts')});
+    try {
+        const v = await look(page);
+        assert.deepEqual(v.membership, [['acme', 'acme-stag', 'portal', 'portal-cloud', 'ra', 'ra-stag']],
+            'one membership line from the box of all sources');
+        assert.equal(v.forks, 0, 'the Member dependencies\' redundancy groups are membership, not alternatives');
+        assert.equal(v.badge, '3 of 3 · 3 up', 'counted per real host, from the aggregator');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
 
 test('the hover text shows the aggregator\'s result and the sources policy', async () => {
     const {page, close} = await open({data: fixture('realhosts')});

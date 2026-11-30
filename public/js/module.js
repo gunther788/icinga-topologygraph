@@ -1050,309 +1050,6 @@
         }));
     }
 
-    // ELK (Eclipse Layout Kernel, elkjs) is large, so it isn't part of the
-    // script bundle Icinga Web loads on every page: the module serves it from
-    // .../index/elk and it is loaded only when the ELK layout is chosen
-    let elkLoading = null;
-    function loadElk() {
-        if (window.ELK) return Promise.resolve(window.ELK);
-        if (!elkLoading) {
-            elkLoading = new Promise((resolve, reject) => {
-                const script = document.createElement("script");
-                script.src = window.location.pathname.replace(/\/+$/, "") + "/index/elk";
-                script.onload = () => window.ELK ? resolve(window.ELK) : reject(new Error("ELK did not load"));
-                script.onerror = () => {
-                    elkLoading = null;
-                    reject(new Error("could not load ELK"));
-                };
-                document.head.appendChild(script);
-            });
-        }
-        return elkLoading;
-    }
-
-    /**
-     * Lay out the graph with ELK's layered algorithm instead of computeLayout.
-     *
-     * Parents are on the right (direction LEFT). Hosts without parents are
-     * grouped by their exact set of children, as in the standard layout, and
-     * each group is one ELK node the size of its box, so a group's arrows leave
-     * from a single point; hosts further left with the same parents and
-     * children are one ELK node too. Every host has fixed ports: arrows leave from the
-     * left end of the label and arrive at the dot. ELK routes the arrows
-     * orthogonally around hosts and boxes.
-     *
-     * options.hybrid: wrap the tallest column of groups into side-by-side
-     * sub-columns, like the standard layout does, sized for options.area. A
-     * group in sub-column j gets a chain of j invisible stepping stones before
-     * its children, which pushes it j columns further out; ELK routes its arrow
-     * through them, drawn as one line.
-     *
-     * Resolves to the same shape as computeLayout: {coords, boxes, edges,
-     * width, height, top}; each edge also carries its route in `points`.
-     */
-    function computeElkLayout(nodes, links, options = {}) {
-        return loadElk().then(ELK => {
-            const elk = new ELK();
-            const ROW = BASE.rowHeight;
-            const DOT_PAD = 4; // space right of a dot
-            const LAYER_GAP = 60;
-            const labelWidth = measureLabels(nodes);
-            const names = new Set(nodes.map(n => n.name));
-            const validLinks = links.filter(l => names.has(l.source) && names.has(l.target) && l.source !== l.target);
-            const childrenOf = new Map(nodes.map(n => [n.name, []]));
-            const parentsOf = new Map(nodes.map(n => [n.name, []]));
-            const hasParent = new Set();
-            validLinks.forEach(l => {
-                childrenOf.get(l.source).push(l.target);
-                parentsOf.get(l.target).push(l.source);
-                hasParent.add(l.target);
-            });
-
-            // Hosts without parents, grouped by their children; alternative
-            // parents (in a redundancy group) each keep their own arrow
-            const alternative = new Set(validLinks.filter(l => l.redundancy_group && !isMembership(nodes, l)).map(l => l.source));
-            const groupByKey = new Map();
-            nodes.filter(n => !hasParent.has(n.name)).forEach(n => {
-                const key = childrenOf.get(n.name).slice().sort().join("\0") + (alternative.has(n.name) ? "\u0002" + n.name : "");
-                if (!groupByKey.has(key)) {
-                    groupByKey.set(key, {id: "group:" + groupByKey.size, names: [], children: childrenOf.get(n.name).slice()});
-                }
-                groupByKey.get(key).names.push(n.name);
-            });
-            const groups = [...groupByKey.values()];
-            const groupOf = new Map();
-            const groupById = new Map(groups.map(group => [group.id, group]));
-            groups.forEach(group => {
-                group.names.sort((a, b) => d3.ascending(a, b));
-                group.names.forEach(name => groupOf.set(name, group));
-                group.width = BOX_PAD_X + Math.max(...group.names.map(name => labelWidth.get(name))) + LABEL_OFFSET + 5 + BOX_PAD_X;
-                group.height = group.names.length * ROW + 4;
-            });
-            // Hosts further left with the same parents and children: one
-            // node the size of their box, arrows in on the right, out on the left
-            const siblings = siblingGroups(nodes.map(n => n.name).filter(name => !alternative.has(name)), parentsOf, childrenOf).map((names, i) => ({
-                id: "siblings:" + i, names, children: childrenOf.get(names[0]).slice(),
-                width: BOX_PAD_X + Math.max(...names.map(name => labelWidth.get(name))) + LABEL_OFFSET + 5 + BOX_PAD_X,
-                height: names.length * ROW + 4
-            }));
-            const siblingOf = new Map();
-            siblings.forEach(group => group.names.forEach(name => siblingOf.set(name, group)));
-            const unitOf = name => groupOf.has(name) ? groupOf.get(name).id : siblingOf.has(name) ? siblingOf.get(name).id : name;
-            const port = (id, side, x, y) => ({id, x, y, width: 0, height: 0, layoutOptions: {"elk.port.side": side}});
-
-            // One arrow per parent and child; the hosts of a box share theirs
-            const arrows = new Map();
-            validLinks.forEach(l => {
-                const from = unitOf(l.source), to = unitOf(l.target);
-                const id = from + "->" + to;
-                if (!arrows.has(id)) {
-                    arrows.set(id, {id, from, to, children: siblingOf.has(l.target) ? siblingOf.get(l.target).names : [l.target]});
-                }
-                mergeRedundancy(arrows.get(id), l);
-            });
-
-            const layoutOptions = {
-                "elk.algorithm": "layered",
-                "elk.direction": "LEFT",
-                "elk.edgeRouting": "ORTHOGONAL",
-                // Levels count from the hosts without children on the left, as in
-                // the standard layout: parents with the same level share a column
-                "elk.layered.layering.strategy": "LONGEST_PATH",
-                "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-                "elk.layered.spacing.nodeNodeBetweenLayers": String(LAYER_GAP),
-                "elk.layered.spacing.edgeNodeBetweenLayers": "12",
-                "elk.spacing.nodeNode": "8",
-                "elk.spacing.edgeNode": "8",
-                "elk.spacing.edgeEdge": "6",
-                "elk.separateConnectedComponents": "true",
-                "elk.spacing.componentComponent": "24",
-                "elk.padding": "[top=" + PADDING + ",left=" + PADDING + ",bottom=" + PADDING + ",right=" + PADDING + "]"
-            };
-
-            // The ELK graph; chains maps a group id to its number of stepping stones
-            const build = chains => {
-                const children = [];
-                const edges = [];
-                groups.forEach(group => {
-                    children.push({
-                        id: group.id, width: group.width, height: group.height,
-                        layoutOptions: {"elk.portConstraints": "FIXED_POS"},
-                        ports: [port(group.id + ":out", "WEST", 0, group.height / 2)]
-                    });
-                    // Stepping stones: tiny nodes the group's arrows run through
-                    for (let i = 1; i <= (chains.get(group.id) || 0); i++) {
-                        const id = group.id + ":stone" + i;
-                        children.push({
-                            id, width: 2, height: 2,
-                            layoutOptions: {"elk.portConstraints": "FIXED_POS"},
-                            ports: [port(id + ":out", "WEST", 0, 1), port(id + ":in", "EAST", 2, 1)]
-                        });
-                        const previous = i === 1 ? group.id : group.id + ":stone" + (i - 1);
-                        edges.push({id: id + ":edge", sources: [previous + ":out"], targets: [id + ":in"]});
-                    }
-                });
-                siblings.forEach(group => children.push({
-                    id: group.id, width: group.width, height: group.height,
-                    layoutOptions: {"elk.portConstraints": "FIXED_POS"},
-                    ports: [port(group.id + ":out", "WEST", 0, group.height / 2),
-                        port(group.id + ":in", "EAST", group.width, group.height / 2)]
-                }));
-                nodes.filter(n => hasParent.has(n.name) && !siblingOf.has(n.name)).forEach(n => {
-                    const width = labelWidth.get(n.name) + LABEL_OFFSET + 5 + DOT_PAD;
-                    children.push({
-                        id: n.name, width, height: ROW,
-                        layoutOptions: {"elk.portConstraints": "FIXED_POS"},
-                        ports: [port(n.name + ":out", "WEST", 0, ROW / 2), port(n.name + ":in", "EAST", width, ROW / 2)]
-                    });
-                });
-                arrows.forEach(a => {
-                    const stones = groupById.has(a.from) ? (chains.get(a.from) || 0) : 0;
-                    const start = stones ? a.from + ":stone" + stones : a.from;
-                    edges.push({id: a.id, sources: [start + ":out"], targets: [a.to + ":in"]});
-                });
-                return {id: "root", layoutOptions, children, edges};
-            };
-
-            // Turn ELK's result into what render() draws
-            const interpret = (result, chains) => {
-                const placed = new Map(result.children.map(c => [c.id, c]));
-                const routed = new Map((result.edges || []).map(e => [e.id, e]));
-                const sectionPoints = id => {
-                    const section = ((routed.get(id) || {}).sections || [])[0];
-                    return section ? [section.startPoint, ...(section.bendPoints || []), section.endPoint] : [];
-                };
-                const coords = new Map();
-                const boxes = [];
-                groups.forEach(group => {
-                    const box = placed.get(group.id);
-                    const dotX = box.x + box.width - BOX_PAD_X - 5;
-                    group.names.forEach((name, i) => coords.set(name, {x: dotX, y: box.y + 2 + ROW / 2 + i * ROW}));
-                    boxes.push({
-                        names: group.names, children: group.children,
-                        x0: box.x, x1: box.x + box.width, y0: box.y, y1: box.y + box.height
-                    });
-                });
-                const siblingBoxes = new Map();
-                siblings.forEach(group => {
-                    const box = placed.get(group.id);
-                    const dotX = box.x + box.width - BOX_PAD_X - 5;
-                    group.names.forEach((name, i) => coords.set(name, {x: dotX, y: box.y + 2 + ROW / 2 + i * ROW}));
-                    const drawnBox = {
-                        names: group.names, children: group.children, sibling: true,
-                        x0: box.x, x1: box.x + box.width, y0: box.y, y1: box.y + box.height
-                    };
-                    boxes.push(drawnBox);
-                    siblingBoxes.set(group.id, drawnBox);
-                });
-                nodes.filter(n => hasParent.has(n.name) && !siblingOf.has(n.name)).forEach(n => {
-                    const box = placed.get(n.name);
-                    coords.set(n.name, {x: box.x + labelWidth.get(n.name) + LABEL_OFFSET, y: box.y + ROW / 2});
-                });
-
-                const edges = [...arrows.values()].map(a => {
-                    // Into a box: its right edge (the port); else the dot
-                    const box = siblingBoxes.get(a.to);
-                    const end = box ? {x: box.x1, y: (box.y0 + box.y1) / 2} : coords.get(a.to);
-                    const points = [];
-                    // Through the stepping stones first, if any
-                    const stones = groupById.has(a.from) ? (chains.get(a.from) || 0) : 0;
-                    for (let i = 1; i <= stones; i++) points.push(...sectionPoints(a.from + ":stone" + i + ":edge"));
-                    points.push(...sectionPoints(a.id));
-                    if (!points.length) points.push({x: end.x + 30, y: end.y});
-                    // Finish at the dot (the port sits just right of it)
-                    if (!box) points.push({x: end.x, y: end.y});
-                    const from = groupById.get(a.from) || siblings.find(g => g.id === a.from);
-                    return {
-                        source: points[0],
-                        target: end,
-                        child: a.children[0],
-                        redundancy: a.redundancy,
-                        children: a.children,
-                        // A box's arrow belongs to all of its hosts
-                        parents: from ? from.names : [a.from],
-                        points
-                    };
-                });
-
-                return {coords, boxes, edges, width: result.width, height: result.height, top: 0};
-            };
-
-            const none = new Map();
-            return elk.layout(build(none)).then(first => {
-                if (!options.hybrid || !options.area) return interpret(first, none);
-                const chains = chooseWrapping(first, groups, options.area, LAYER_GAP);
-                if (!chains.size) return interpret(first, none);
-                return elk.layout(build(chains)).then(second => interpret(second, chains));
-            });
-        });
-    }
-
-    /**
-     * For the hybrid layout: given a first ELK run, decide how to wrap the
-     * rightmost column of groups (those with children) into k side-by-side
-     * sub-columns, and return the stepping stones each group needs (0 for the
-     * first sub-column). k is chosen like the standard layout chooses its
-     * sub-column height: show the diagram as large as possible up to 100%, and
-     * among sizes that fit, the one shaped most like the viewport. Groups are
-     * dealt out in turn from top to bottom, so every sub-column covers the
-     * whole height and groups stay level with their children.
-     */
-    function chooseWrapping(first, groups, area, layerGap) {
-        const placed = new Map(first.children.map(c => [c.id, c]));
-        const linked = groups.filter(g => g.children.length).map(g => ({group: g, box: placed.get(g.id)}));
-        if (linked.length < 2) return new Map();
-        const right = Math.max(...linked.map(g => g.box.x + g.box.width));
-        const column = linked.filter(g => g.box.x + g.box.width > right - 1).sort((a, b) => a.box.y - b.box.y);
-        if (column.length < 2) return new Map();
-
-        const inColumn = new Set(column.map(g => g.group.id));
-        const others = first.children.filter(c => !inColumn.has(c.id));
-        const span = list => list.length
-            ? Math.max(...list.map(c => c.y + c.height)) - Math.min(...list.map(c => c.y))
-            : 0;
-        const columnHeight = span(column.map(g => g.box));
-        const otherHeight = span(others);
-        const columnWidth = Math.max(...column.map(g => g.box.width));
-        const padding = 2 * PADDING;
-        const targetAspect = area.width / area.height;
-
-        let best = {k: 1, scale: -1, aspectError: Infinity};
-        for (let k = 1; k <= Math.min(8, column.length); k++) {
-            const width = first.width + (k - 1) * (columnWidth + layerGap);
-            const height = Math.max(otherHeight, columnHeight / k) + padding;
-            const scale = Math.min(1, area.width / width, area.height / height);
-            const aspectError = Math.abs(Math.log((width / height) / targetAspect));
-            if (scale > best.scale + 1e-6 || (Math.abs(scale - best.scale) <= 1e-6 && aspectError < best.aspectError)) {
-                best = {k, scale, aspectError};
-            }
-        }
-
-        const chains = new Map();
-        if (best.k > 1) column.forEach((g, i) => { if (i % best.k) chains.set(g.group.id, i % best.k); });
-        return chains;
-    }
-
-    // An orthogonal route as an SVG path with rounded corners
-    function roundedPath(points, radius = 6) {
-        let d = "M" + points[0].x + "," + points[0].y;
-        for (let i = 1; i < points.length - 1; i++) {
-            const prev = points[i - 1], at = points[i], next = points[i + 1];
-            const inLength = Math.hypot(at.x - prev.x, at.y - prev.y);
-            const outLength = Math.hypot(next.x - at.x, next.y - at.y);
-            const r = Math.min(radius, inLength / 2, outLength / 2);
-            if (r < 0.5) {
-                d += "L" + at.x + "," + at.y;
-                continue;
-            }
-            const before = {x: at.x - (at.x - prev.x) / inLength * r, y: at.y - (at.y - prev.y) / inLength * r};
-            const after = {x: at.x + (next.x - at.x) / outLength * r, y: at.y + (next.y - at.y) / outLength * r};
-            d += "L" + before.x + "," + before.y + "Q" + at.x + "," + at.y + " " + after.x + "," + after.y;
-        }
-        const last = points[points.length - 1];
-        return d + "L" + last.x + "," + last.y;
-    }
-
     /**
      * Hosts without children, for the subset picker, sorted by label.
      */
@@ -1452,8 +1149,9 @@
     }
 
     // What is shown lives in the page URL, so it can be bookmarked or shared:
-    // ?host=a&host=b and/or ?hostgroup=g for a subset, ?services=notified to
-    // leave out services with notifications disabled, ?layout=elk|hybrid
+    // ?host=a&host=b for a subset, ?hostgroup=g for the host groups graphed,
+    // ?services=notified to leave out services with notifications disabled,
+    // ?members=collapsed, ?kind=show, ?lanes=off and ?segments=off
     const readUrlState = () => {
         const params = new URLSearchParams(window.location.search);
         return {
@@ -1464,7 +1162,7 @@
             showKinds: params.get("kind") === "show",
             lanes: params.get("lanes") !== "off",
             segments: params.get("segments") !== "off",
-            layout: ["elk", "hybrid"].includes(params.get("layout")) ? params.get("layout") : "standard"
+            // (layout=elk|hybrid from older bookmarks is dropped: there is one layout)
         };
     };
     const writeUrlState = (state, container) => {
@@ -1485,7 +1183,6 @@
         if (state.showKinds) url.searchParams.append("kind", "show");
         if (state.lanes === false) url.searchParams.append("lanes", "off");
         if (state.segments === false) url.searchParams.append("segments", "off");
-        if (state.layout && state.layout !== "standard") url.searchParams.append("layout", state.layout);
         if (url.href !== window.location.href) {
             // Replace rather than push: Icinga keeps its own history entries,
             // and its state object is kept as it is
@@ -1823,8 +1520,7 @@
             let lanePatterns = []; // host group patterns that make lanes, from the settings
             let segments = []; // vars.segment values from left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
-            let layout = urlState.layout; // "standard", "elk" or "hybrid"
-            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, segments: segmentsOn, layout}, container);
+            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, segments: segmentsOn}, container);
             // The service summary to show: all services, or only those with
             // notifications enabled (falls back if the server doesn't send it)
             const serviceSummary = d => notifiedOnly && d.services_notified !== undefined ? d.services_notified : d.services;
@@ -1856,11 +1552,11 @@
             };
             const rankOf = n => n.segment ? segments.indexOf(String(n.segment).toLowerCase()) : -1;
             const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
-            const layoutRegions = () => layout !== "standard" ? {} : {
+            const layoutRegions = () => ({
                 laneOf: lanesOn && lanePatterns.length ? laneOf : null,
                 rankOf: segmentsOn && segments.length ? rankOf : null,
                 segments
-            };
+            });
 
             // Re-layouts animate from the previous positions (unless the
             // viewer asked their system for reduced motion)
@@ -1868,7 +1564,7 @@
             const reducedMotion = () => !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             let previous = null; // {coords, top} of the drawing on screen
             const smoothLink = d3.linkHorizontal().x(p => p.x).y(p => p.y);
-            let drawToken = 0;   // a newer draw() supersedes one still waiting for ELK
+            let drawToken = 0;   // a newer draw() supersedes one still waiting to start
 
             let hasData = false; // nothing to lay out until the first data arrives
 
@@ -1903,33 +1599,11 @@
                 // The current drawing stays until the new layout is ready. Show
                 // progress first and let the browser paint it, because the
                 // layout calculation keeps the page busy.
-                if (layout === "elk" || layout === "hybrid") {
-                    progress(window.ELK ? laying : "Loading the ELK layout engine\u2026", window.ELK ? 0.6 : 0.4);
-                    afterPaint()
-                        .then(() => loadElk())
-                        .then(() => {
-                            if (!current()) return null;
-                            progress(laying, 0.7);
-                            return afterPaint().then(() => computeElkLayout(nodes, links, {hybrid: layout === "hybrid", area}));
-                        })
-                        .then(geo => {
-                            if (!geo || !current()) return;
-                            layoutNote.textContent = "";
-                            render(geo, nodes, links, data, view);
-                        })
-                        .catch(error => {
-                            if (!current()) return;
-                            layoutNote.textContent = "ELK layout failed (" + error.message + "), using the standard layout \u00b7 ";
-                            render(standard(), nodes, links, data, view);
-                        });
-                } else {
-                    progress(laying, 0.6);
-                    afterPaint().then(() => {
-                        if (!current()) return;
-                        layoutNote.textContent = "";
-                        render(standard(), nodes, links, data, view);
-                    });
-                }
+                progress(laying, 0.6);
+                afterPaint().then(() => {
+                    if (!current()) return;
+                    render(standard(), nodes, links, data, view);
+                });
             };
 
             const render = (geo, nodes, links, data, view) => {
@@ -2109,11 +1783,10 @@
                 memberLegend.hidden = !geo.edges.some(e => aggregateOf(e));
                 redundancyLegend.hidden = !geo.edges.some(e => forkOf(e));
                 edgePaths
-                    // ELK routes arrows around hosts (points); the standard
-                    // layout draws a smooth curve between the two ends
+                    // A smooth curve between the two ends
                     // Drawn from the child to the parent, so the arrowhead
                     // points at the parent (the layout keeps edges parent first)
-                    .attr("d", e => e.points ? roundedPath(e.points.slice().reverse()) : smoothLink({source: e.target, target: e.source}));
+                    .attr("d", e => smoothLink({source: e.target, target: e.source}));
 
                 const node = content.append("g")
                     .selectAll("a")
@@ -2333,7 +2006,7 @@
                     restyle: applyStates
                 };
 
-                // States may have been updated while ELK was working
+                // States may have been updated while the layout was worked out
                 drawn.update(fullData);
 
                 if (animate) {
@@ -2617,7 +2290,7 @@
             kindToggle.append(kindBox, " Kinds");
 
             // Options: lanes by host group, and segments side by side with a
-            // divider (both in the standard layout only)
+            // divider
             const regionToggle = (className, label, checked, onChange) => {
                 const toggle = document.createElement("label");
                 toggle.className = "topologygraph-toggle " + className;
@@ -2636,34 +2309,13 @@
             const laneToggle = regionToggle("topologygraph-lanes", "Lanes", lanesOn, on => { lanesOn = on; });
             const segmentToggle = regionToggle("topologygraph-segments", "Segments", segmentsOn, on => { segmentsOn = on; });
             const updateLaneToggle = () => {
-                const elk = layout !== "standard";
-                laneToggle.box.disabled = segmentToggle.box.disabled = elk;
-                laneToggle.toggle.title = elk ? "Lanes are drawn in the standard layout only"
-                    : "Lanes by host group (" + lanePatterns.join(", ") + ")";
-                segmentToggle.toggle.title = elk ? "Segments are drawn in the standard layout only"
-                    : "Segments (vars.segment) side by side, with a divider: " + segments.join(", ");
+                laneToggle.toggle.title = "Lanes by host group (" + lanePatterns.join(", ") + ")";
+                segmentToggle.toggle.title = "Segments (vars.segment) side by side, with a divider: " + segments.join(", ");
             };
 
-            // Layout engine: the module's own, ELK (loaded on first use), or the
-            // hybrid of the two (ELK, with the rightmost column wrapped)
-            const layoutPicker = document.createElement("select");
-            layoutPicker.className = "topologygraph-layout";
-            layoutPicker.title = "Layout engine";
-            [["standard", "Standard layout"], ["elk", "ELK layout"], ["hybrid", "Hybrid layout"]].forEach(([value, label]) => {
-                const option = document.createElement("option");
-                option.value = value;
-                option.textContent = label;
-                layoutPicker.append(option);
-            });
-            layoutPicker.value = layout;
-            layoutPicker.addEventListener("change", () => {
-                layout = layoutPicker.value;
-                updateLaneToggle();
-                updateUrl();
-                draw(null);
-            });
 
-            controls.append(layoutPicker, notifiedToggle, collapseToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
+
+            controls.append(notifiedToggle, collapseToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
                 groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
@@ -2707,11 +2359,9 @@
             hint.className = "topologygraph-hint";
             const status = document.createElement("span");
             status.className = "topologygraph-status";
-            const layoutNote = document.createElement("span");
-            layoutNote.className = "topologygraph-note";
             const groupNote = document.createElement("span");
             groupNote.className = "topologygraph-note";
-            hint.append(layoutNote, groupNote, status, "Scroll: zoom \u00b7 Drag: move");
+            hint.append(groupNote, status, "Scroll: zoom \u00b7 Drag: move");
 
             // Legend for the colours, bottom left
             const legend = document.createElement("div");

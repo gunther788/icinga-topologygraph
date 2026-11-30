@@ -34,28 +34,25 @@ const view = page => page.evaluate(() => {
     };
 });
 
-for (const layout of ['standard', 'elk']) {
-    test(`${layout}: members meet a synthetic host on a dotted line with a diamond, and a badge shows the margin`, async () => {
-        const {page, errors, close} = await open({data: fixture('quorum'), query: layout === 'standard' ? '' : '?layout=elk'});
-        try {
-            await page.waitForTimeout(layout === 'standard' ? 0 : 800);
-            const v = await view(page);
-            assert.equal(v.members.length, 2, 'one membership line per member box');
-            assert.ok(v.members.every(m => m.dashed && m.end === 'none' && /diamond/.test(m.start)), 'dotted, diamond, no arrowhead');
-            assert.deepEqual(v.members.map(m => m.stroke).sort(), [BLUE, AMBER].sort(),
-                'one worker down but quorum held: amber; all masters up: normal');
-            assert.deepEqual([v.badges.dc2_worker_xray2.text, v.badges.dc2_master_xray2.text], ['2 of 3 · 2 up', '2 of 3 · 3 up']);
-            assert.equal(v.badges.dc2_worker_xray2.colour, AMBER);
-            assert.ok(v.badges.dc2_worker_xray2.right < v.badges.dc2_worker_xray2.labelLeft, 'badge left of the name');
-            assert.match(v.titles.dc2_worker_xray2, /quorum: needs 2 of 3 · 2 up/);
-            assert.match(v.titles.dc2_worker_xray2, /members down: k8sworker51x2/);
-            assert.equal(v.legend, true, 'legend explains the line');
-            assert.deepEqual(errors, []);
-        } finally {
-            await close();
-        }
-    });
-}
+test(`members meet a synthetic host on a dotted line with a diamond, and a badge shows the margin`, async () => {
+    const {page, errors, close} = await open({data: fixture('quorum')});
+    try {
+        const v = await view(page);
+        assert.equal(v.members.length, 2, 'one membership line per member box');
+        assert.ok(v.members.every(m => m.dashed && m.end === 'none' && /diamond/.test(m.start)), 'dotted, diamond, no arrowhead');
+        assert.deepEqual(v.members.map(m => m.stroke).sort(), [BLUE, AMBER].sort(),
+            'one worker down but quorum held: amber; all masters up: normal');
+        assert.deepEqual([v.badges.dc2_worker_xray2.text, v.badges.dc2_master_xray2.text], ['2 of 3 · 2 up', '2 of 3 · 3 up']);
+        assert.equal(v.badges.dc2_worker_xray2.colour, AMBER);
+        assert.ok(v.badges.dc2_worker_xray2.right < v.badges.dc2_worker_xray2.labelLeft, 'badge left of the name');
+        assert.match(v.titles.dc2_worker_xray2, /quorum: needs 2 of 3 · 2 up/);
+        assert.match(v.titles.dc2_worker_xray2, /members down: k8sworker51x2/);
+        assert.equal(v.legend, true, 'legend explains the line');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
 
 test('too few members up: the line and badge turn red', async () => {
     const data = fixture('quorum');
