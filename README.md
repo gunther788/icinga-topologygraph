@@ -113,8 +113,8 @@ group, the host groups offered on the page, and the refresh interval.
     Hosts of the later segment (and their parents) may move a level right for that; if a host of an earlier segment
     depends on one of a later segment, they can't be kept apart, and no divider is drawn.
 
-  **Lanes** in the controls (kept in the address as `lanes=off` when unticked) switches both off; it only appears
-  when there are lanes or segments to draw. ELK and hybrid layouts don't draw them.
+  **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
+  `segments=off`); each only appears when there is something to draw. ELK and hybrid layouts don't draw them.
 - **Service problems:** a ring around a host's dot shows its worst service problem: red for critical, orange for
   warning, purple for unknown. The ring is solid while any problem is unhandled, and dashed and faded when all of
   them are acknowledged or in downtime. A legend in the bottom-left corner explains the colours.

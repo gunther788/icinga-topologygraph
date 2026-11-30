@@ -76,23 +76,54 @@ test('no divider when the segments cannot be kept apart', async () => {
     }
 });
 
-test('lanes can be switched off, and are only drawn in the standard layout', async () => {
+test('lanes and segments are switched separately, and only drawn in the standard layout', async () => {
     const {page, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
+    const toggle = async name => {
+        await page.click(`.topologygraph-${name} input`);
+        await page.waitForTimeout(600);
+    };
     try {
         assert.equal(await page.$eval('.topologygraph-lanes', l => l.hidden), false);
-        await page.click('.topologygraph-lanes input');
-        await page.waitForTimeout(600);
+        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), false);
+
+        await toggle('lanes');
         let v = await view(page);
-        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0]);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 1], 'lanes off: the divider stays');
         assert.equal(await page.evaluate(() => location.search), '?lanes=off');
-        await page.click('.topologygraph-lanes input');
+
+        await toggle('segments');
+        v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0], 'both off');
+        assert.equal(await page.evaluate(() => location.search), '?lanes=off&segments=off');
+
+        await toggle('lanes');
+        v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [3, 0], 'segments off: the lanes stay');
+        assert.equal(await page.evaluate(() => location.search), '?segments=off');
+
+        await toggle('segments');
         await page.selectOption('.topologygraph-layout', 'elk');
         await page.waitForTimeout(1500);
         v = await view(page);
-        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0], 'ELK: no lanes');
-        assert.equal(await page.$eval('.topologygraph-lanes input', i => i.disabled), true);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0], 'ELK: neither');
+        assert.deepEqual(await page.$$eval('.topologygraph-lanes input, .topologygraph-segments input', i => i.map(x => x.disabled)),
+            [true, true]);
     } finally {
         await close();
+    }
+});
+
+test('a bookmark can switch off either', async () => {
+    const lanesOff = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}, query: '?lanes=off'});
+    const segmentsOff = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}, query: '?segments=off'});
+    try {
+        const a = await view(lanesOff.page), b = await view(segmentsOff.page);
+        assert.deepEqual([a.lanes.length, a.dividers.length, b.lanes.length, b.dividers.length], [0, 1, 3, 0]);
+        assert.equal(await lanesOff.page.$eval('.topologygraph-lanes input', i => i.checked), false);
+        assert.equal(await segmentsOff.page.$eval('.topologygraph-segments input', i => i.checked), false);
+    } finally {
+        await lanesOff.close();
+        await segmentsOff.close();
     }
 });
 
@@ -117,12 +148,13 @@ test('kinds are shown in front of the names only when asked for', async () => {
     }
 });
 
-test('without kinds, lanes or segments, neither toggle is offered and nothing changes', async () => {
+test('without kinds, lanes or segments, no toggle is offered and nothing changes', async () => {
     const data = fixture('small');
     const {page, close} = await open({data});
     try {
         assert.equal(await page.$eval('.topologygraph-kinds', l => l.hidden), true);
         assert.equal(await page.$eval('.topologygraph-lanes', l => l.hidden), true);
+        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), true);
         const v = await view(page);
         assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0]);
         assert.equal((await drawnHosts(page)).length, data.nodes.length);

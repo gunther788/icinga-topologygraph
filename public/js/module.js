@@ -1463,6 +1463,7 @@
             collapsed: params.get("members") === "collapsed",
             showKinds: params.get("kind") === "show",
             lanes: params.get("lanes") !== "off",
+            segments: params.get("segments") !== "off",
             layout: ["elk", "hybrid"].includes(params.get("layout")) ? params.get("layout") : "standard"
         };
     };
@@ -1475,6 +1476,7 @@
         url.searchParams.delete("members");
         url.searchParams.delete("kind");
         url.searchParams.delete("lanes");
+        url.searchParams.delete("segments");
         url.searchParams.delete("layout");
         state.hosts.forEach(name => url.searchParams.append("host", name));
         (state.hostgroups || []).forEach(name => url.searchParams.append("hostgroup", name));
@@ -1482,6 +1484,7 @@
         if (state.collapsed) url.searchParams.append("members", "collapsed");
         if (state.showKinds) url.searchParams.append("kind", "show");
         if (state.lanes === false) url.searchParams.append("lanes", "off");
+        if (state.segments === false) url.searchParams.append("segments", "off");
         if (state.layout && state.layout !== "standard") url.searchParams.append("layout", state.layout);
         if (url.href !== window.location.href) {
             // Replace rather than push: Icinga keeps its own history entries,
@@ -1815,12 +1818,13 @@
             let notifiedOnly = urlState.notifiedOnly; // ignore services with notifications disabled
             let collapsed = urlState.collapsed; // synthetic hosts' members folded into them
             let showKinds = urlState.showKinds; // vars.kind in front of the names
-            let lanesOn = urlState.lanes; // lanes and segments (standard layout)
+            let lanesOn = urlState.lanes; // lanes by host group (standard layout)
+            let segmentsOn = urlState.segments; // segments side by side (standard layout)
             let lanePatterns = []; // host group patterns that make lanes, from the settings
             let segments = []; // vars.segment values from left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
             let layout = urlState.layout; // "standard", "elk" or "hybrid"
-            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, layout}, container);
+            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, lanes: lanesOn, segments: segmentsOn, layout}, container);
             // The service summary to show: all services, or only those with
             // notifications enabled (falls back if the server doesn't send it)
             const serviceSummary = d => notifiedOnly && d.services_notified !== undefined ? d.services_notified : d.services;
@@ -1852,9 +1856,11 @@
             };
             const rankOf = n => n.segment ? segments.indexOf(String(n.segment).toLowerCase()) : -1;
             const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
-            const layoutRegions = () => lanesOn && layout === "standard"
-                ? {laneOf: lanePatterns.length ? laneOf : null, rankOf: segments.length ? rankOf : null, segments}
-                : {};
+            const layoutRegions = () => layout !== "standard" ? {} : {
+                laneOf: lanesOn && lanePatterns.length ? laneOf : null,
+                rankOf: segmentsOn && segments.length ? rankOf : null,
+                segments
+            };
 
             // Re-layouts animate from the previous positions (unless the
             // viewer asked their system for reduced motion)
@@ -2610,25 +2616,32 @@
             });
             kindToggle.append(kindBox, " Kinds");
 
-            // Option: lanes by host group and the segment divider
-            const laneToggle = document.createElement("label");
-            laneToggle.className = "topologygraph-toggle topologygraph-lanes";
-            laneToggle.hidden = true;
-            const laneBox = document.createElement("input");
-            laneBox.type = "checkbox";
-            laneBox.checked = lanesOn;
-            laneBox.addEventListener("change", () => {
-                lanesOn = laneBox.checked;
-                updateUrl();
-                draw(null);
-            });
-            laneToggle.append(laneBox, " Lanes");
+            // Options: lanes by host group, and segments side by side with a
+            // divider (both in the standard layout only)
+            const regionToggle = (className, label, checked, onChange) => {
+                const toggle = document.createElement("label");
+                toggle.className = "topologygraph-toggle " + className;
+                toggle.hidden = true;
+                const box = document.createElement("input");
+                box.type = "checkbox";
+                box.checked = checked;
+                box.addEventListener("change", () => {
+                    onChange(box.checked);
+                    updateUrl();
+                    draw(null);
+                });
+                toggle.append(box, " " + label);
+                return {toggle, box};
+            };
+            const laneToggle = regionToggle("topologygraph-lanes", "Lanes", lanesOn, on => { lanesOn = on; });
+            const segmentToggle = regionToggle("topologygraph-segments", "Segments", segmentsOn, on => { segmentsOn = on; });
             const updateLaneToggle = () => {
-                laneBox.disabled = layout !== "standard";
-                laneToggle.title = laneBox.disabled
-                    ? "Lanes and segments are drawn in the standard layout only"
-                    : "Lanes by host group (" + lanePatterns.join(", ") + ") and the divider between segments ("
-                        + segments.join(", ") + ")";
+                const elk = layout !== "standard";
+                laneToggle.box.disabled = segmentToggle.box.disabled = elk;
+                laneToggle.toggle.title = elk ? "Lanes are drawn in the standard layout only"
+                    : "Lanes by host group (" + lanePatterns.join(", ") + ")";
+                segmentToggle.toggle.title = elk ? "Segments are drawn in the standard layout only"
+                    : "Segments (vars.segment) side by side, with a divider: " + segments.join(", ");
             };
 
             // Layout engine: the module's own, ELK (loaded on first use), or the
@@ -2650,7 +2663,8 @@
                 draw(null);
             });
 
-            controls.append(layoutPicker, notifiedToggle, collapseToggle, kindToggle, laneToggle, groupButton, pickerButton);
+            controls.append(layoutPicker, notifiedToggle, collapseToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
+                groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
             const isFullscreen = () =>
@@ -2929,8 +2943,8 @@
                     lanePatterns = (data.lanes || []).map(String).filter(Boolean);
                     segments = (data.segments || []).map(s => String(s).toLowerCase()).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
-                    laneToggle.hidden = !(laneKeys(fullData).size > 1
-                        || new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size > 1);
+                    laneToggle.toggle.hidden = laneKeys(fullData).size < 2;
+                    segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;
                     updateLaneToggle();
                     withinLegend.textContent = graphedGroups.length > 1 ? "in groups" : "in group";
                     updateGroupPicker();
