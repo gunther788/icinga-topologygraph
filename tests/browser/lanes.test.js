@@ -60,12 +60,12 @@ test('a host in several lane groups gets a lane between theirs', async () => {
     }
 });
 
-test('the segments option is offered whenever segments are configured', async () => {
+test('the segments option is only offered when the hosts drawn use two segments', async () => {
     const data = fixture('lanes');
     data.nodes.forEach(n => { delete n.segment; });
     const {page, close} = await open({data, viewport: {width: 1600, height: 700}});
     try {
-        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), false, 'even without hosts in segments');
+        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), true);
         assert.equal((await view(page)).dividers.length, 0);
     } finally {
         await close();

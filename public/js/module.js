@@ -2598,9 +2598,7 @@
                     segments = (data.segments || []).map(s => String(s).toLowerCase()).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
                     laneToggle.toggle.hidden = laneKeys(fullData).size < 2;
-                    // Offered whenever segments are configured, even if the hosts
-                    // drawn don't use them (yet)
-                    segmentToggle.toggle.hidden = !segments.length;
+                    segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;
                     updateLaneToggle();
                     withinLegend.textContent = graphedGroups.length > 1 ? "in groups" : "in group";
                     updateGroupPicker();
