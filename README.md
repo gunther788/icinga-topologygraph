@@ -113,8 +113,8 @@ group, the host groups offered on the page, and the refresh interval.
     depends on one of a later segment, they can't be kept apart, and no divider is drawn.
 
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
-  `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** whenever the
-  setting lists segments.
+  `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** when they use
+  more than one segment.
 - **Service problems:** a ring around a host's dot shows its worst service problem: red for critical, orange for
   warning, purple for unknown. The ring is solid while any problem is unhandled, and dashed and faded when all of
   them are acknowledged or in downtime. A legend in the bottom-left corner explains the colours.
