@@ -215,5 +215,8 @@ $kinds = GraphBuilder::build(['names' => ['a', 'b', 'c'], 'members' => [], 'link
 check('kind and segment from vars, only non-empty strings', array_map(function ($n) {
     return [$n['kind'], $n['segment']];
 }, $kinds['nodes']), [['endpoint', 'amber'], [null, null], [null, null]]);
+check('real host from vars', array_column(GraphBuilder::build(['names' => ['a-b', 'c'], 'members' => [], 'links' => []], [
+    ['name' => 'a-b', 'attrs' => ['vars' => ['real_host' => 'a']]], ['name' => 'c', 'attrs' => []]
+], [], '/x?host=')['nodes'], 'real_host'), ['a', null]);
 
 finish();
