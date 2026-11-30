@@ -1,0 +1,178 @@
+{
+ "nodes": [
+  {
+   "name": "fca_nightly_instance",
+   "label": "fca_nightly_instance",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca_nightly_instance",
+   "kind": "instance",
+   "segment": "amber",
+   "groups": []
+  },
+  {
+   "name": "ra.nightly.fca.swisssign.xyz",
+   "label": "ra.nightly.fca.swisssign.xyz",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#ra.nightly.fca.swisssign.xyz",
+   "kind": "ext",
+   "segment": "amber",
+   "groups": []
+  },
+  {
+   "name": "fca-nightly.alfadmz1.test.swsnet.ch",
+   "label": "fca-nightly.alfadmz1.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.alfadmz1.test.swsnet.ch",
+   "kind": "endpoint",
+   "segment": "amber",
+   "groups": [
+    "dc1"
+   ]
+  },
+  {
+   "name": "fca-nightly.alfadmz2.test.swsnet.ch",
+   "label": "fca-nightly.alfadmz2.test.swsnet.ch",
+   "state": 1,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.alfadmz2.test.swsnet.ch",
+   "kind": "endpoint",
+   "segment": "amber",
+   "groups": [
+    "dc2"
+   ]
+  },
+  {
+   "name": "fca_nightly",
+   "label": "fca_nightly",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca_nightly",
+   "kind": "project",
+   "segment": "green",
+   "groups": []
+  },
+  {
+   "name": "dc1_worker_alfa1",
+   "label": "dc1_worker_alfa1",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#dc1_worker_alfa1",
+   "kind": "worker",
+   "segment": "green",
+   "groups": [
+    "dc1"
+   ]
+  },
+  {
+   "name": "dc2_worker_alfa2",
+   "label": "dc2_worker_alfa2",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#dc2_worker_alfa2",
+   "kind": "worker",
+   "segment": "green",
+   "groups": [
+    "dc2"
+   ]
+  },
+  {
+   "name": "fca-nightly.alfa1.test.swsnet.ch",
+   "label": "fca-nightly.alfa1.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.alfa1.test.swsnet.ch",
+   "kind": "gateway",
+   "segment": "green",
+   "groups": [
+    "dc1"
+   ]
+  },
+  {
+   "name": "fca-nightly.alfa2.test.swsnet.ch",
+   "label": "fca-nightly.alfa2.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.alfa2.test.swsnet.ch",
+   "kind": "gateway",
+   "segment": "green",
+   "groups": [
+    "dc2"
+   ]
+  },
+  {
+   "name": "monitoring-probe",
+   "label": "monitoring-probe",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#monitoring-probe",
+   "kind": "instance",
+   "segment": null,
+   "groups": [
+    "dc1"
+   ]
+  }
+ ],
+ "links": [
+  {
+   "source": "ra.nightly.fca.swisssign.xyz",
+   "target": "fca_nightly_instance"
+  },
+  {
+   "source": "fca-nightly.alfadmz1.test.swsnet.ch",
+   "target": "ra.nightly.fca.swisssign.xyz"
+  },
+  {
+   "source": "fca-nightly.alfadmz2.test.swsnet.ch",
+   "target": "ra.nightly.fca.swisssign.xyz"
+  },
+  {
+   "source": "fca_nightly",
+   "target": "fca-nightly.alfadmz1.test.swsnet.ch"
+  },
+  {
+   "source": "fca_nightly",
+   "target": "fca-nightly.alfadmz2.test.swsnet.ch"
+  },
+  {
+   "source": "dc1_worker_alfa1",
+   "target": "fca_nightly"
+  },
+  {
+   "source": "dc2_worker_alfa2",
+   "target": "fca_nightly"
+  },
+  {
+   "source": "fca-nightly.alfa1.test.swsnet.ch",
+   "target": "dc1_worker_alfa1"
+  },
+  {
+   "source": "fca-nightly.alfa2.test.swsnet.ch",
+   "target": "dc2_worker_alfa2"
+  },
+  {
+   "source": "fca-nightly.alfa1.test.swsnet.ch",
+   "target": "monitoring-probe"
+  }
+ ],
+ "lanes": [
+  "dc1",
+  "dc2"
+ ],
+ "segments": [
+  "amber",
+  "green"
+ ]
+}

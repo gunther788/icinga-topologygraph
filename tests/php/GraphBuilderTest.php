@@ -205,4 +205,15 @@ check('build: notified summary empty for a host with only silenced services', [
     $mixedByName['db-1']['services']['total'], $mixedByName['db-1']['services_notified']['total']
 ], [1, 0]);
 
+// --- kind and segment ----------------------------------------------------------
+
+$kinds = GraphBuilder::build(['names' => ['a', 'b', 'c'], 'members' => [], 'links' => []], [
+    ['name' => 'a', 'attrs' => ['vars' => ['kind' => ' endpoint ', 'segment' => 'amber']]],
+    ['name' => 'b', 'attrs' => ['vars' => ['kind' => '', 'segment' => 42]]],
+    ['name' => 'c', 'attrs' => []]
+], [], '/x?host=');
+check('kind and segment from vars, only non-empty strings', array_map(function ($n) {
+    return [$n['kind'], $n['segment']];
+}, $kinds['nodes']), [['endpoint', 'amber'], [null, null], [null, null]]);
+
 finish();

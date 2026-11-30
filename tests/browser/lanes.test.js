@@ -1,0 +1,164 @@
+// Kinds (vars.kind in front of the names) and lanes: host groups as
+// horizontal bands, and segments (vars.segment) side by side with a divider.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {open, fixture, drawnHosts} = require('./harness');
+
+const view = page => page.evaluate(() => {
+    const svg = document.querySelector('.topologygraph-viewport svg');
+    const hosts = {};
+    svg.querySelectorAll('a').forEach(a => {
+        const m = /translate\(([-\d.e]+),\s*([-\d.e]+)\)/.exec(a.getAttribute("transform"));
+        const text = a.querySelector('text');
+        hosts[a.getAttribute('href').slice(1)] = {
+            x: +m[1], y: +m[2], left: +m[1] + text.getBBox().x,
+            kind: (text.querySelector('tspan.topologygraph-kind') || {}).textContent || null,
+            title: a.querySelector('title').textContent
+        };
+    });
+    const lanes = [...svg.querySelectorAll('rect.topologygraph-lane')].map((r, i) => ({
+        label: svg.querySelectorAll('text.topologygraph-lane-label')[i].textContent,
+        y0: +r.getAttribute('y'), y1: +r.getAttribute('y') + +r.getAttribute('height')
+    }));
+    const dividers = [...svg.querySelectorAll('line.topologygraph-divider')].map(l => +l.getAttribute('x1'));
+    const dividerLabels = [...svg.querySelectorAll('text.topologygraph-divider-label')].map(t => t.textContent);
+    return {hosts, lanes, dividers, dividerLabels};
+});
+const laneOf = (v, name) => (v.lanes.find(l => v.hosts[name].y > l.y0 && v.hosts[name].y < l.y1) || {}).label;
+
+test('hosts are drawn in lanes by host group, with the same columns in every lane', async () => {
+    const {page, errors, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
+    try {
+        const v = await view(page);
+        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc2', 'other'], 'configured order, then the rest');
+        assert.equal(laneOf(v, 'fca-nightly.alfadmz1.test.swsnet.ch'), 'dc1');
+        assert.equal(laneOf(v, 'dc2_worker_alfa2'), 'dc2');
+        assert.equal(laneOf(v, 'fca_nightly'), 'other', 'in neither group');
+        const x = name => v.hosts[name].x;
+        assert.equal(x('fca-nightly.alfadmz1.test.swsnet.ch'), x('fca-nightly.alfadmz2.test.swsnet.ch'), 'endpoints share a column');
+        assert.equal(x('dc1_worker_alfa1'), x('dc2_worker_alfa2'), 'workers share a column');
+        assert.ok(v.lanes.every((l, i) => !i || l.y0 > v.lanes[i - 1].y1), 'bands do not overlap');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('segments sit side by side, with a divider between them', async () => {
+    const {page, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
+    try {
+        const v = await view(page);
+        const data = fixture('lanes');
+        assert.equal(v.dividers.length, 1);
+        assert.deepEqual(v.dividerLabels, ['amber', 'green']);
+        const divider = v.dividers[0];
+        data.nodes.filter(n => n.segment === 'amber').forEach(n => assert.ok(v.hosts[n.name].x < divider, `${n.name} left of it`));
+        data.nodes.filter(n => n.segment === 'green').forEach(n => assert.ok(v.hosts[n.name].left > divider, `${n.name} right of it`));
+    } finally {
+        await close();
+    }
+});
+
+test('no divider when the segments cannot be kept apart', async () => {
+    const data = fixture('lanes');
+    // An amber host depending on a green one can't sit left of it
+    data.links.push({source: 'fca-nightly.alfa2.test.swsnet.ch', target: 'ra.nightly.fca.swisssign.xyz'});
+    data.nodes.find(n => n.name === 'fca-nightly.alfa2.test.swsnet.ch').segment = 'amber';
+    data.links.push({source: 'fca_nightly', target: 'fca-nightly.alfa2.test.swsnet.ch'});
+    const {page, errors, close} = await open({data, viewport: {width: 1600, height: 700}});
+    try {
+        const v = await view(page);
+        assert.equal(v.dividers.length, 0);
+        assert.equal(v.lanes.length, 3, 'lanes still drawn');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('lanes and segments are switched separately, and only drawn in the standard layout', async () => {
+    const {page, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
+    const toggle = async name => {
+        await page.click(`.topologygraph-${name} input`);
+        await page.waitForTimeout(600);
+    };
+    try {
+        assert.equal(await page.$eval('.topologygraph-lanes', l => l.hidden), false);
+        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), false);
+
+        await toggle('lanes');
+        let v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 1], 'lanes off: the divider stays');
+        assert.equal(await page.evaluate(() => location.search), '?lanes=off');
+
+        await toggle('segments');
+        v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0], 'both off');
+        assert.equal(await page.evaluate(() => location.search), '?lanes=off&segments=off');
+
+        await toggle('lanes');
+        v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [3, 0], 'segments off: the lanes stay');
+        assert.equal(await page.evaluate(() => location.search), '?segments=off');
+
+        await toggle('segments');
+        await page.selectOption('.topologygraph-layout', 'elk');
+        await page.waitForTimeout(1500);
+        v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0], 'ELK: neither');
+        assert.deepEqual(await page.$$eval('.topologygraph-lanes input, .topologygraph-segments input', i => i.map(x => x.disabled)),
+            [true, true]);
+    } finally {
+        await close();
+    }
+});
+
+test('a bookmark can switch off either', async () => {
+    const lanesOff = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}, query: '?lanes=off'});
+    const segmentsOff = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}, query: '?segments=off'});
+    try {
+        const a = await view(lanesOff.page), b = await view(segmentsOff.page);
+        assert.deepEqual([a.lanes.length, a.dividers.length, b.lanes.length, b.dividers.length], [0, 1, 3, 0]);
+        assert.equal(await lanesOff.page.$eval('.topologygraph-lanes input', i => i.checked), false);
+        assert.equal(await segmentsOff.page.$eval('.topologygraph-segments input', i => i.checked), false);
+    } finally {
+        await lanesOff.close();
+        await segmentsOff.close();
+    }
+});
+
+test('kinds are shown in front of the names only when asked for', async () => {
+    const plain = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
+    try {
+        const v = await view(plain.page);
+        assert.equal(v.hosts.fca_nightly.kind, null, 'off by default');
+        assert.match(v.hosts.fca_nightly.title, /^kind: project$/m, 'but in the hover text');
+        assert.match(v.hosts.fca_nightly.title, /^segment: green$/m);
+        await plain.page.click('.topologygraph-picker-button');
+        await plain.page.fill('.topologygraph-picker-head input', 'instance');
+        const listed = await plain.page.$$eval('.topologygraph-picker-list label:not([hidden])', ls => ls.map(l => l.textContent.trim()));
+        assert.deepEqual(listed.sort(), ['fca_nightly_instance', 'monitoring-probe'], 'the host filter matches kinds');
+        await plain.page.keyboard.press('Escape');
+        await plain.page.click('.topologygraph-kinds input');
+        await plain.page.waitForTimeout(600);
+        assert.equal((await view(plain.page)).hosts['fca-nightly.alfadmz1.test.swsnet.ch'].kind, 'endpoint / ');
+        assert.equal(await plain.page.evaluate(() => location.search), '?kind=show');
+    } finally {
+        await plain.close();
+    }
+});
+
+test('without kinds, lanes or segments, no toggle is offered and nothing changes', async () => {
+    const data = fixture('small');
+    const {page, close} = await open({data});
+    try {
+        assert.equal(await page.$eval('.topologygraph-kinds', l => l.hidden), true);
+        assert.equal(await page.$eval('.topologygraph-lanes', l => l.hidden), true);
+        assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), true);
+        const v = await view(page);
+        assert.deepEqual([v.lanes.length, v.dividers.length], [0, 0]);
+        assert.equal((await drawnHosts(page)).length, data.nodes.length);
+    } finally {
+        await close();
+    }
+});
