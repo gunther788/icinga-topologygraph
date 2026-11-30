@@ -58,7 +58,7 @@ class IndexController extends Controller
         // Older pages read a single host group from here
         $graph['hostgroup'] = implode(', ', $groups);
         $graph['refresh'] = $source['refresh'];
-        // Lanes (host group patterns) and segments (vars.segment, left to right)
+        // Lanes and segments (host group patterns; segments left to right)
         $graph['lanes'] = $source['lanes'];
         $graph['segments'] = $source['segments'];
         $this->_helper->json($graph);
@@ -102,7 +102,7 @@ class IndexController extends Controller
      *     'default' => the default host group,
      *     'refresh' => refresh interval in seconds,
      *     'lanes'   => host group patterns that make lanes,
-     *     'segments' => vars.segment values, left to right,
+     *     'segments' => host group patterns that make segments, left to right,
      *     'offered' => function (): offered host groups [['name', 'label'], ...],
      *     'choose'  => function (string[] $requested): [groups to graph, requested ones not offered],
      *     'graph'   => function (string[] $groups): the graph, shared through the cache
@@ -138,7 +138,7 @@ class IndexController extends Controller
             return array_values(array_filter(array_map('trim', preg_split('/[\r\n,]+/', (string) $text)), 'strlen'));
         };
         $lanes = $list($config->get('graph', 'lanes', 'dc1, dc2'));
-        $segments = $list($config->get('graph', 'segments', 'red, amber, green'));
+        $segments = $list($config->get('graph', 'segments', 'red, amber, green, blue'));
 
         // Everyone looking at the graph gets the same data (one API user), so
         // share it for half the refresh interval: several open pages then cause

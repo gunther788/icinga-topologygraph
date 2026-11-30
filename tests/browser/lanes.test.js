@@ -24,6 +24,7 @@ const view = page => page.evaluate(() => {
     const dividerLabels = [...svg.querySelectorAll('text.topologygraph-divider-label')].map(t => t.textContent);
     return {hosts, lanes, dividers, dividerLabels};
 });
+const inSegment = (n, segment) => (n.groups || []).includes(segment);
 const laneOf = (v, name) => (v.lanes.find(l => v.hosts[name].y > l.y0 && v.hosts[name].y < l.y1) || {}).label;
 
 test('hosts are drawn in lanes by host group, with the same columns in every lane', async () => {
@@ -47,7 +48,7 @@ test('hosts are drawn in lanes by host group, with the same columns in every lan
 test('a host in several lane groups gets a lane between theirs', async () => {
     const data = fixture('lanes');
     data.nodes.push({name: 'shared-lb', label: 'shared-lb', state: 0, last_check: 1, member: true, link: '#shared-lb',
-        kind: 'endpoint', segment: 'amber', groups: ['dc2', 'dc1']});
+        kind: 'endpoint', groups: ['dc2', 'dc1', 'amber']});
     data.links.push({source: 'fca_nightly', target: 'shared-lb'});
     const {page, errors, close} = await open({data, viewport: {width: 1600, height: 800}});
     try {
@@ -62,7 +63,7 @@ test('a host in several lane groups gets a lane between theirs', async () => {
 
 test('the segments option is only offered when the hosts drawn use two segments', async () => {
     const data = fixture('lanes');
-    data.nodes.forEach(n => { delete n.segment; });
+    data.nodes.forEach(n => { n.groups = (n.groups || []).filter(g => !['amber', 'green'].includes(g)); });
     const {page, close} = await open({data, viewport: {width: 1600, height: 700}});
     try {
         assert.equal(await page.$eval('.topologygraph-segments', l => l.hidden), true);
@@ -80,8 +81,8 @@ test('segments sit side by side, with a divider between them', async () => {
         assert.equal(v.dividers.length, 1);
         assert.deepEqual(v.dividerLabels, ['amber', 'green']);
         const divider = v.dividers[0];
-        data.nodes.filter(n => n.segment === 'amber').forEach(n => assert.ok(v.hosts[n.name].x < divider, `${n.name} left of it`));
-        data.nodes.filter(n => n.segment === 'green').forEach(n => assert.ok(v.hosts[n.name].left > divider, `${n.name} right of it`));
+        data.nodes.filter(n => inSegment(n, 'amber')).forEach(n => assert.ok(v.hosts[n.name].x < divider, `${n.name} left of it`));
+        data.nodes.filter(n => inSegment(n, 'green')).forEach(n => assert.ok(v.hosts[n.name].left > divider, `${n.name} right of it`));
     } finally {
         await close();
     }
@@ -89,17 +90,18 @@ test('segments sit side by side, with a divider between them', async () => {
 
 test('three segments get two dividers, red furthest left', async () => {
     const data = fixture('lanes');
-    data.segments = ['red', 'amber', 'green'];
-    // The instance and the external name face the internet
-    ['fca_nightly_instance', 'ra.nightly.fca.swisssign.xyz'].forEach(name => {
-        data.nodes.find(n => n.name === name).segment = 'red';
-    });
+    data.segments = ['red', 'amber', 'green', 'blue'];
+    // The instance and the external name face the internet (the instance is
+    // in amber too: the leftmost segment counts)
+    data.nodes.find(n => n.name === 'fca_nightly_instance').groups = ['red', 'amber'];
+    data.nodes.find(n => n.name === 'ra.nightly.fca.swisssign.xyz').groups = ['red'];
     const {page, errors, close} = await open({data, viewport: {width: 1700, height: 700}});
     try {
         const v = await view(page);
         assert.deepEqual(v.dividerLabels, ['red', 'amber', 'amber', 'green']);
         const [first, second] = v.dividers.sort((a, b) => a - b);
-        const xs = segment => data.nodes.filter(n => n.segment === segment).map(n => v.hosts[n.name]);
+        const segmentOf = n => ['red', 'amber', 'green'].find(g => inSegment(n, g));
+        const xs = segment => data.nodes.filter(n => segmentOf(n) === segment).map(n => v.hosts[n.name]);
         assert.ok(xs('red').every(h => h.x < first), 'red left of the first divider');
         assert.ok(xs('amber').every(h => h.left > first && h.x < second), 'amber between them');
         assert.ok(xs('green').every(h => h.left > second), 'green right of the second');
@@ -113,7 +115,7 @@ test('no divider when the segments cannot be kept apart', async () => {
     const data = fixture('lanes');
     // An amber host depending on a green one can't sit left of it
     data.links.push({source: 'fca-nightly.alfa2.test.swsnet.ch', target: 'ra.nightly.fca.swisssign.xyz'});
-    data.nodes.find(n => n.name === 'fca-nightly.alfa2.test.swsnet.ch').segment = 'amber';
+    data.nodes.find(n => n.name === 'fca-nightly.alfa2.test.swsnet.ch').groups = ['dc2', 'amber'];
     data.links.push({source: 'fca_nightly', target: 'fca-nightly.alfa2.test.swsnet.ch'});
     const {page, errors, close} = await open({data, viewport: {width: 1600, height: 700}});
     try {
@@ -176,7 +178,7 @@ test('kinds are shown in front of the names only when asked for', async () => {
         const v = await view(plain.page);
         assert.equal(v.hosts.fca_nightly.kind, null, 'off by default');
         assert.match(v.hosts.fca_nightly.title, /^kind: project$/m, 'but in the hover text');
-        assert.match(v.hosts.fca_nightly.title, /^segment: green$/m);
+        assert.match(v.hosts.fca_nightly.title, /^segment: green$/m, 'from its host group');
         await plain.page.click('.topologygraph-picker-button');
         await plain.page.fill('.topologygraph-picker-head input', 'instance');
         const listed = await plain.page.$$eval('.topologygraph-picker-list label:not([hidden])', ls => ls.map(l => l.textContent.trim()));

@@ -92,9 +92,10 @@ class ModuleconfigForm extends ConfigForm
 
         $this->addElement('text', 'graph_segments', [
             'label' => 'Segments',
-            'description' => 'Values of vars.segment, from left to right, comma-separated: hosts of a later segment are'
-                . ' placed right of those of the earlier ones, with a divider between them',
-            'value' => 'red, amber, green',
+            'description' => 'Host groups that split the graph into segments side by side, from left to right,'
+                . ' comma-separated; * matches any characters. Hosts of a later segment are placed right of those'
+                . ' of the earlier ones, with a divider between them; a host in several counts in the leftmost',
+            'value' => 'red, amber, green, blue',
             'required' => false,
         ]);
 
