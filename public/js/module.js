@@ -1677,6 +1677,23 @@
                 svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, t);
             };
 
+            // The same for the width: about 90% of the window's width, centred,
+            // keeping the point of the diagram in the vertical middle of the
+            // view there (a diagram then shorter than the window is centred)
+            const fitWidth = () => {
+                const area = drawingArea();
+                if (!area.width || !area.height) return;
+                const [min, max] = zoom.scaleExtent();
+                const k = Math.max(min, Math.min(max, 0.9 * area.width / width));
+                const now = d3.zoomTransform(svg.node());
+                const middle = (reservedTop + area.height / 2 - now.y) / now.k; // in the diagram's own coordinates
+                const y = height * k <= area.height
+                    ? reservedTop + (area.height - height * k) / 2
+                    : reservedTop + area.height / 2 - middle * k;
+                const t = d3.zoomIdentity.translate((area.width - width * k) / 2, y).scale(k);
+                svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, t);
+            };
+
             // --- Data, subset and drawing ---------------------------------------
 
             let fullData = {nodes: [], links: []};
@@ -2626,6 +2643,7 @@
                 ["+", "Zoom in", () => svg.transition().duration(200).call(zoom.scaleBy, 1.4)],
                 ["\u2212", "Zoom out", () => svg.transition().duration(200).call(zoom.scaleBy, 1 / 1.4)],
                 ["Fit", "Fit the whole diagram", () => fit(true)],
+                ["Width", "Fill about 90% of the window's width, keeping the middle of the view (drag up and down for the rest)", fitWidth],
                 ["Height", "Fill about 90% of the window's height, keeping the middle of the view (drag sideways for the rest)", fitHeight],
                 ["1:1", "Show at 100%", () => {
                     const t = d3.zoomTransform(svg.node());

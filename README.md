@@ -154,7 +154,9 @@ The layout tries to:
 - **Moving around:**
   - Scroll the mouse wheel, or pinch on a trackpad, to zoom in and out around the pointer.
   - Drag to move the diagram, or hold Shift and scroll.
-- **Buttons** (top right): zoom in, zoom out, **Fit** (the whole diagram), **Height** (the diagram fills about 90% of
+- **Buttons** (top right): zoom in, zoom out, **Fit** (the whole diagram), **Width** (the diagram fills about 90% of the
+  window's width; the point in the vertical middle of the view stays there, so drag up and down for the rest),
+  **Height** (the diagram fills about 90% of
   the window's height, with a margin above and below; the point in the middle of the view stays there, so drag
   sideways for the rest), **1:1** (100%) and **Full screen** (Esc to
   leave).
