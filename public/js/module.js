@@ -200,7 +200,45 @@
         });
         const used = [...new Set(ranks)].sort((a, b) => a - b);
         const separated = used.every((r, i) => !i || lowestIn[r] > highestIn[used[i - 1]]);
-        return Object.assign(result(separated ? level : plain), {separated});
+        return Object.assign(result(separated ? level : plain), {
+            separated,
+            conflicts: separated ? [] : segmentConflicts(nodes, links, rank)
+        });
+    }
+
+    /**
+     * Why segments can't be kept apart: a host of a later segment that depends,
+     * directly or through hosts in no segment, on a host of an earlier segment
+     * (which would have to sit both right and left of it).
+     *
+     * Returns [{child, parent, via}] (via: the hosts in between), at most one
+     * per host of a later segment.
+     */
+    function segmentConflicts(nodes, links, rank) {
+        const parents = new Map(nodes.map(n => [n.name, []]));
+        links.forEach(l => {
+            if (parents.has(l.target) && rank.has(l.source)) parents.get(l.target).push(l.source);
+        });
+        const conflicts = [];
+        nodes.forEach(n => {
+            const own = rank.get(n.name);
+            if (own < 0) return;
+            // Breadth first up the parents, through hosts without a segment
+            const seen = new Set([n.name]);
+            const queue = parents.get(n.name).map(p => ({name: p, via: []}));
+            while (queue.length) {
+                const {name, via} = queue.shift();
+                if (seen.has(name)) continue;
+                seen.add(name);
+                const r = rank.get(name);
+                if (r >= 0 && r < own) {
+                    conflicts.push({child: n.name, parent: name, via});
+                    return;
+                }
+                if (r < 0) parents.get(name).forEach(p => queue.push({name: p, via: via.concat(name)}));
+            }
+        });
+        return conflicts;
     }
 
     /**
@@ -955,8 +993,12 @@
             geo = stackLanes(nodes, validLinks, avail, levels, lanes);
         }
 
-        // Dividers between neighbouring segments that are kept apart
+        // Dividers between neighbouring segments that are kept apart, or why not
         geo.dividers = [];
+        geo.segmentConflicts = (levels.conflicts || []).map(c => Object.assign({}, c, {
+            childSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.child))],
+            parentSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.parent))]
+        }));
         if (levels.separated) {
             const labelWidth = measureLabels(nodes);
             const boxOf = new Map();
@@ -1815,6 +1857,19 @@
 
                 // Boxes stay unfilled so an edge from an outer box can be followed
                 // across inner ones back to where it starts
+                // Segments that can't be kept apart: say why
+                const conflicts = geo.segmentConflicts || [];
+                const conflictText = c => `${c.child} (${c.childSegment}) depends on ${c.parent} (${c.parentSegment})`
+                    + (c.via.length ? " via " + c.via.join(", ") : "");
+                segmentNote.textContent = conflicts.length
+                    ? "Segments not drawn: " + conflictText(conflicts[0])
+                        + (conflicts.length > 1 ? ` and ${conflicts.length - 1} more` : "") + " \u00b7 "
+                    : "";
+                if (conflicts.length && window.console) {
+                    console.info("topologygraph: segments not drawn because of these dependencies:\n"
+                        + conflicts.map(conflictText).join("\n"));
+                }
+
                 // Lanes (dotted bands with their label) and the dividers between
                 // segments, behind everything else
                 const regions = content.append("g").attr("class", "topologygraph-regions");
@@ -2523,7 +2578,9 @@
             status.className = "topologygraph-status";
             const groupNote = document.createElement("span");
             groupNote.className = "topologygraph-note";
-            hint.append(groupNote, status, "Scroll: zoom \u00b7 Drag: move");
+            const segmentNote = document.createElement("span");
+            segmentNote.className = "topologygraph-note topologygraph-segment-note";
+            hint.append(segmentNote, groupNote, status, "Scroll: zoom \u00b7 Drag: move");
 
             // Legend for the colours, bottom left
             const legend = document.createElement("div");

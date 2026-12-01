@@ -79,10 +79,31 @@ test('segments sit side by side, with a divider between them', async () => {
         const v = await view(page);
         const data = fixture('lanes');
         assert.equal(v.dividers.length, 1);
+        assert.equal(await page.textContent('.topologygraph-segment-note'), '', 'nothing to explain');
         assert.deepEqual(v.dividerLabels, ['amber', 'green']);
         const divider = v.dividers[0];
         data.nodes.filter(n => inSegment(n, 'amber')).forEach(n => assert.ok(v.hosts[n.name].x < divider, `${n.name} left of it`));
         data.nodes.filter(n => inSegment(n, 'green')).forEach(n => assert.ok(v.hosts[n.name].left > divider, `${n.name} right of it`));
+    } finally {
+        await close();
+    }
+});
+
+test('a dependency through hosts in no segment also keeps segments apart, and is named', async () => {
+    const data = fixture('lanes');
+    // fca_nightly (green) depends on dc1_worker_alfa1 (green), which now
+    // depends on monitoring-probe (no segment), which depends on the red ext
+    data.segments = ['red', 'amber', 'green'];
+    data.nodes.find(n => n.name === 'ra.nightly.fca.swisssign.xyz').groups = ['red'];
+    data.nodes.find(n => n.name === 'fca_nightly_instance').groups = ['red'];
+    data.links.push({source: 'monitoring-probe', target: 'dc1_worker_alfa1'});
+    data.links.push({source: 'ra.nightly.fca.swisssign.xyz', target: 'monitoring-probe'});
+    const {page, errors, close} = await open({data, viewport: {width: 1600, height: 700}});
+    try {
+        assert.equal((await view(page)).dividers.length, 0);
+        assert.match(await page.textContent('.topologygraph-segment-note'),
+            /^Segments not drawn: \S+ \(green\) depends on ra\.nightly\.fca\.swisssign\.xyz \(red\) via monitoring-probe( and \d+ more)? \u00b7 $/);
+        assert.deepEqual(errors, []);
     } finally {
         await close();
     }
@@ -122,6 +143,9 @@ test('no divider when the segments cannot be kept apart', async () => {
         const v = await view(page);
         assert.equal(v.dividers.length, 0);
         assert.equal(v.lanes.length, 3, 'lanes still drawn');
+        assert.equal(await page.textContent('.topologygraph-segment-note'),
+            'Segments not drawn: dc2_worker_alfa2 (green) depends on fca-nightly.alfa2.test.swsnet.ch (amber) \u00b7 ',
+            'and the bottom bar says why');
         assert.deepEqual(errors, []);
     } finally {
         await close();
