@@ -102,7 +102,7 @@ test('Height scales the diagram to about 90% of the window\'s height, keeping th
     };
     try {
         const fitted = (await transform(page)).k;
-        await page.click('button[title^="Fill about 90%"]');
+        await page.click('button[title^="Fill about 90% of the window\'s height"]');
         await page.waitForTimeout(400);
         const m = await measure();
         assert.ok((await transform(page)).k > fitted, 'zooms in from the fitted view of a wide, short diagram');
@@ -119,7 +119,53 @@ test('Height scales the diagram to about 90% of the window\'s height, keeping th
         await page.click('button[title="Zoom out"]');
         await page.waitForTimeout(400);
         const before = await middle();
-        await page.click('button[title^="Fill about 90%"]');
+        await page.click('button[title^="Fill about 90% of the window\'s height"]');
+        await page.waitForTimeout(400);
+        assert.ok(Math.abs(await middle() - before) < 2, `the point in the middle stays there (${before} -> ${await middle()})`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('Width scales the diagram to about 90% of the window\'s width, keeping the middle of the view', async () => {
+    // A tall, narrow diagram: many hosts in one column
+    const names = Array.from({length: 40}, (_, i) => 'host-' + i);
+    const data = {
+        nodes: ['top'].concat(names).map(name => ({name, label: name, state: 0, last_check: 1, member: true, link: '#' + name})),
+        links: names.map(name => ({source: 'top', target: name}))
+    };
+    const {page, errors, close} = await open({data, viewport: {width: 1000, height: 700}});
+    const measure = () => page.evaluate(() => {
+        const viewport = document.querySelector('.topologygraph-viewport').getBoundingClientRect();
+        const drawing = document.querySelector('.topologygraph-viewport svg > g > g').getBoundingClientRect();
+        return {left: drawing.left - viewport.left, right: viewport.right - drawing.right, width: drawing.width,
+            area: viewport.width, middle: 34 + (viewport.height - 34 - 18) / 2};
+    });
+    const middle = async () => {
+        const t = await transform(page);
+        return ((await measure()).middle - t.y) / t.k;
+    };
+    try {
+        const fitted = (await transform(page)).k;
+        await page.click('button[title^="Fill about 90% of the window\'s width"]');
+        await page.waitForTimeout(400);
+        const m = await measure();
+        assert.ok((await transform(page)).k > fitted, 'zooms in from the fitted view of a tall, narrow diagram');
+        // (the layout's width has its padding around what is drawn, a larger share when narrow)
+        assert.ok(m.width > 0.75 * m.area && m.width < 0.91 * m.area, `about 90% of the width (${Math.round(m.width)} of ${m.area})`);
+        assert.ok(m.left > 10 && m.right > 10, `with a margin left and right (${Math.round(m.left)}, ${Math.round(m.right)})`);
+
+        // Move up, zoom out, and use Width again: the middle stays
+        await page.mouse.move(500, 400);
+        await page.mouse.down();
+        await page.mouse.move(500, 250, {steps: 5});
+        await page.mouse.up();
+        await page.waitForTimeout(150);
+        await page.click('button[title="Zoom out"]');
+        await page.waitForTimeout(400);
+        const before = await middle();
+        await page.click('button[title^="Fill about 90% of the window\'s width"]');
         await page.waitForTimeout(400);
         assert.ok(Math.abs(await middle() - before) < 2, `the point in the middle stays there (${before} -> ${await middle()})`);
         assert.deepEqual(errors, []);
