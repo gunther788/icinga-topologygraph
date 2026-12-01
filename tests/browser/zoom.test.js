@@ -86,3 +86,26 @@ test('a click opens a host, a drag does not', async () => {
         await close();
     }
 });
+
+test('Height scales the diagram to the window\'s full height, from its left edge', async () => {
+    const {page, errors, close} = await open({data: fixture('lanes'), viewport: {width: 1000, height: 700}});
+    try {
+        const fitted = (await transform(page)).k;
+        await page.click('button[title^="Fill the window\'s height"]');
+        await page.waitForTimeout(400);
+        const m = await page.evaluate(() => {
+            const viewport = document.querySelector('.topologygraph-viewport').getBoundingClientRect();
+            const drawing = document.querySelector('.topologygraph-viewport svg > g > g').getBoundingClientRect();
+            return {top: drawing.top - viewport.top, bottom: viewport.bottom - drawing.bottom, left: drawing.left - viewport.left,
+                height: drawing.height, area: viewport.height - 34 - 18};
+        });
+        assert.ok((await transform(page)).k > fitted, 'zooms in from the fitted view of a wide, short diagram');
+        // (the layout's height has a little padding around what is drawn)
+        assert.ok(m.height > 0.97 * m.area && m.top >= 34 - 1 && m.bottom >= 18 - 1,
+            `fills the height between the controls and the legend (${Math.round(m.height)} of ${m.area})`);
+        assert.ok(m.left >= 0 && m.left < 20, `from the left edge (${Math.round(m.left)}px in, the lanes' margin)`);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
