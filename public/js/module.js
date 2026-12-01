@@ -954,10 +954,10 @@
         return new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
     }
 
-    // Tints for segments with these names (drawn at low opacity, so pastel on
+    // Tints for segments with these names (drawn at 5% opacity, so pastel on
     // a light page and faint on a dark one)
     const SEGMENT_TINTS = {red: "#e5484d", amber: "#f5a524", green: "#30a46c", blue: "#3e63dd"};
-    const TINT_OPACITY = 0.1;
+    const TINT_OPACITY = 0.05;
     let bandClipCount = 0; // clip paths need ids unique on the page
 
     // A colour seen through another at this opacity, as "rgb(r, g, b)" (the

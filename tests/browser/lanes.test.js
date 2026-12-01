@@ -246,7 +246,7 @@ test('segments are tinted in pastel within each lane', async () => {
         const v = await view(page);
         assert.equal(t.length, 2 * 3, 'amber and green, in each of the three lanes');
         assert.deepEqual([...new Set(t.map(x => x.segment + ' ' + x.fill))].sort(), ['amber #f5a524', 'green #30a46c']);
-        assert.ok(t.every(x => x.opacity === '0.1' && x.clipped), 'light, and clipped to the lane outline');
+        assert.ok(t.every(x => x.opacity === '0.05' && x.clipped), 'light, and clipped to the lane outline');
         assert.ok(t.every(x => v.lanes.some(l => x.y0 >= l.y0 - 0.5 && x.y1 <= l.y1 + 0.5)), 'only inside the lanes');
         const divider = v.dividers[0];
         assert.ok(t.filter(x => x.segment === 'amber').every(x => Math.abs(x.x1 - divider) < 0.5), 'amber up to the divider');
