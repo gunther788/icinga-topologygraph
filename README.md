@@ -124,7 +124,9 @@ group, the host groups offered on the page, and the refresh interval.
     leftmost. Hosts of a later segment are placed right of every host of an earlier one, with a dashed divider and
     the segments' names between them.
     Hosts of the later segment (and their parents) may move a level right for that; if a host of an earlier segment
-    depends on one of a later segment, they can't be kept apart, and no divider is drawn.
+    depends on one of a later segment, directly or through hosts in no segment, they can't be kept apart, and no
+    divider is drawn. The bottom bar then names the dependency, e.g. `Segments not drawn: dc2_worker (green)
+    depends on fca-nightly.alfa2 (amber)`, and the browser console lists all of them.
 
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
   `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** when they use
