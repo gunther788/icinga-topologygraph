@@ -954,6 +954,22 @@
         return new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
     }
 
+    // Tints for segments with these names (drawn at low opacity, so pastel on
+    // a light page and faint on a dark one)
+    const SEGMENT_TINTS = {red: "#e5484d", amber: "#f5a524", green: "#30a46c", blue: "#3e63dd"};
+    const TINT_OPACITY = 0.1;
+    let bandClipCount = 0; // clip paths need ids unique on the page
+
+    // A colour seen through another at this opacity, as "rgb(r, g, b)" (the
+    // first may be "rgb(...)"/"rgba(...)" or "#rrggbb")
+    function blend(under, over, opacity) {
+        const rgb = colour => colour.startsWith("#")
+            ? [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16))
+            : (colour.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number);
+        const a = rgb(under), b = rgb(over);
+        return "rgb(" + a.map((v, i) => Math.round(v + (b[i] - v) * opacity)).join(", ") + ")";
+    }
+
     // Lanes: a band per lane across the whole width, with room for its label
     const LANE_HEAD = 16, LANE_GAP = 14;
 
@@ -1886,6 +1902,42 @@
                 // Lanes (dotted bands with their label) and the dividers between
                 // segments, behind everything else
                 const regions = content.append("g").attr("class", "topologygraph-regions");
+
+                // A pastel tint per segment (red, amber, green, blue), between
+                // the dividers and within the lanes' outlines (or one band
+                // around the drawing without lanes), never on the page itself
+                let tintAt = () => null; // the tint under a point, for the name plates
+                if ((geo.dividers || []).length) {
+                    const dividers = geo.dividers.slice().sort((a, b) => a.x - b.x);
+                    const columns = [{x0: 4, x1: dividers[0].x, name: dividers[0].left}]
+                        .concat(dividers.map((d, i) => ({
+                            x0: d.x, x1: i + 1 < dividers.length ? dividers[i + 1].x : geo.width - 4, name: d.right
+                        })))
+                        .filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()]);
+                    const bands = (geo.lanes || []).length
+                        ? geo.lanes.map(b => ({y0: b.y0 + 2, y1: b.y1 - 2}))
+                        : [{y0: geo.top + 2, y1: geo.top + geo.height - 2}];
+                    bands.forEach((band, i) => {
+                        const id = "topologygraph-band-" + (++bandClipCount) + "-" + i;
+                        regions.append("clipPath").attr("id", id).append("rect")
+                            .attr("x", 4).attr("y", band.y0)
+                            .attr("width", Math.max(0, geo.width - 8)).attr("height", Math.max(0, band.y1 - band.y0))
+                            .attr("rx", 10);
+                        const tints = regions.append("g").attr("clip-path", `url(#${id})`);
+                        columns.forEach(c => tints.append("rect")
+                            .attr("class", "topologygraph-segment-tint")
+                            .attr("data-segment", c.name)
+                            .attr("x", c.x0).attr("y", band.y0)
+                            .attr("width", Math.max(0, c.x1 - c.x0)).attr("height", Math.max(0, band.y1 - band.y0))
+                            .attr("fill", SEGMENT_TINTS[String(c.name).toLowerCase()])
+                            .attr("fill-opacity", TINT_OPACITY));
+                    });
+                    tintAt = (x, y) => {
+                        if (!bands.some(b => y > b.y0 && y < b.y1)) return null;
+                        const column = columns.find(c => x > c.x0 && x < c.x1);
+                        return column ? SEGMENT_TINTS[String(column.name).toLowerCase()] : null;
+                    };
+                }
                 (geo.lanes || []).forEach(band => {
                     regions.append("rect")
                         .attr("class", "topologygraph-lane")
@@ -1997,9 +2049,14 @@
                 // passing behind it don't hide the text. (An outline stroke on
                 // the text itself would also be painted over the browser's
                 // find-in-page and selection highlights, and smear them.)
+                // (on a tinted segment, the page colour with that tint over it)
                 const plates = node.append("rect")
                     .attr("class", "topologygraph-label-plate")
-                    .attr("fill", background || "none")
+                    .attr("fill", d => {
+                        const p = geo.coords.get(d.name);
+                        const tint = p && tintAt(p.x - LABEL_OFFSET, p.y);
+                        return tint && background ? blend(background, tint, TINT_OPACITY) : background || "none";
+                    })
                     .attr("rx", 2);
 
                 // Extra dots for a host's other objects (see mergeSources), each

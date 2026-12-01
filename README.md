@@ -128,6 +128,9 @@ group, the host groups offered on the page, and the refresh interval.
     divider is drawn. The bottom bar then names the dependency, e.g. `Segments not drawn: dc2_worker (green)
     depends on fca-nightly.alfa2 (amber)`, and the browser console lists all of them.
 
+    Segments named `red`, `amber`, `green` or `blue` get a light tint of that colour between the dividers, within
+    the lanes' outlines (or one band around the drawing without lanes), never on the page itself.
+
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
   `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** when they use
   more than one segment.

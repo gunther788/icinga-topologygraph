@@ -231,3 +231,47 @@ test('without kinds, lanes or segments, no toggle is offered and nothing changes
         await close();
     }
 });
+
+const tints = page => page.$$eval('rect.topologygraph-segment-tint', rects => rects.map(r => ({
+    segment: r.getAttribute('data-segment'), fill: r.getAttribute('fill'), opacity: r.getAttribute('fill-opacity'),
+    clipped: !!r.parentNode.getAttribute('clip-path'),
+    x0: +r.getAttribute('x'), x1: +r.getAttribute('x') + +r.getAttribute('width'),
+    y0: +r.getAttribute('y'), y1: +r.getAttribute('y') + +r.getAttribute('height')
+})));
+
+test('segments are tinted in pastel within each lane', async () => {
+    const {page, errors, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
+    try {
+        const t = await tints(page);
+        const v = await view(page);
+        assert.equal(t.length, 2 * 3, 'amber and green, in each of the three lanes');
+        assert.deepEqual([...new Set(t.map(x => x.segment + ' ' + x.fill))].sort(), ['amber #f5a524', 'green #30a46c']);
+        assert.ok(t.every(x => x.opacity === '0.1' && x.clipped), 'light, and clipped to the lane outline');
+        assert.ok(t.every(x => v.lanes.some(l => x.y0 >= l.y0 - 0.5 && x.y1 <= l.y1 + 0.5)), 'only inside the lanes');
+        const divider = v.dividers[0];
+        assert.ok(t.filter(x => x.segment === 'amber').every(x => Math.abs(x.x1 - divider) < 0.5), 'amber up to the divider');
+        assert.ok(t.filter(x => x.segment === 'green').every(x => Math.abs(x.x0 - divider) < 0.5), 'green from it');
+        // The name plates take the tinted colour, so they don't show as patches
+        const plate = await page.$eval('a[href="#fca_nightly"] rect.topologygraph-label-plate', r => r.getAttribute('fill'));
+        assert.notEqual(plate, await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('no tints without a divider, nor for segments of other names', async () => {
+    const off = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}, query: '?segments=off'});
+    const other = fixture('lanes');
+    other.segments = ['outside', 'inside'];
+    other.nodes.forEach(n => { n.groups = (n.groups || []).map(g => ({amber: 'outside', green: 'inside'})[g] || g); });
+    const named = await open({data: other, viewport: {width: 1600, height: 700}});
+    try {
+        assert.equal((await tints(off.page)).length, 0, 'segments off');
+        assert.equal((await view(named.page)).dividers.length, 1, 'still a divider');
+        assert.equal((await tints(named.page)).length, 0, 'but no tint for "outside" and "inside"');
+    } finally {
+        await off.close();
+        await named.close();
+    }
+});
