@@ -87,23 +87,41 @@ test('a click opens a host, a drag does not', async () => {
     }
 });
 
-test('Height scales the diagram to the window\'s full height, from its left edge', async () => {
+test('Height scales the diagram to about 90% of the window\'s height, keeping the middle of the view', async () => {
     const {page, errors, close} = await open({data: fixture('lanes'), viewport: {width: 1000, height: 700}});
+    const measure = () => page.evaluate(() => {
+        const viewport = document.querySelector('.topologygraph-viewport').getBoundingClientRect();
+        const drawing = document.querySelector('.topologygraph-viewport svg > g > g').getBoundingClientRect();
+        return {top: drawing.top - viewport.top, bottom: viewport.bottom - drawing.bottom,
+            height: drawing.height, area: viewport.height - 34 - 18, middle: viewport.width / 2};
+    });
+    // The diagram's own x under the middle of the view
+    const middle = async () => {
+        const t = await transform(page);
+        return ((await measure()).middle - t.x) / t.k;
+    };
     try {
         const fitted = (await transform(page)).k;
-        await page.click('button[title^="Fill the window\'s height"]');
+        await page.click('button[title^="Fill about 90%"]');
         await page.waitForTimeout(400);
-        const m = await page.evaluate(() => {
-            const viewport = document.querySelector('.topologygraph-viewport').getBoundingClientRect();
-            const drawing = document.querySelector('.topologygraph-viewport svg > g > g').getBoundingClientRect();
-            return {top: drawing.top - viewport.top, bottom: viewport.bottom - drawing.bottom, left: drawing.left - viewport.left,
-                height: drawing.height, area: viewport.height - 34 - 18};
-        });
+        const m = await measure();
         assert.ok((await transform(page)).k > fitted, 'zooms in from the fitted view of a wide, short diagram');
         // (the layout's height has a little padding around what is drawn)
-        assert.ok(m.height > 0.97 * m.area && m.top >= 34 - 1 && m.bottom >= 18 - 1,
-            `fills the height between the controls and the legend (${Math.round(m.height)} of ${m.area})`);
-        assert.ok(m.left >= 0 && m.left < 20, `from the left edge (${Math.round(m.left)}px in, the lanes' margin)`);
+        assert.ok(m.height > 0.86 * m.area && m.height < 0.91 * m.area, `about 90% of the height (${Math.round(m.height)} of ${m.area})`);
+        assert.ok(Math.abs(m.top - 34 - (m.bottom - 18)) < 6, 'with the same margin above and below');
+
+        // Move sideways, zoom out, and use Height again: the middle stays
+        await page.mouse.move(500, 400);
+        await page.mouse.down();
+        await page.mouse.move(300, 400, {steps: 5});
+        await page.mouse.up();
+        await page.waitForTimeout(150);
+        await page.click('button[title="Zoom out"]');
+        await page.waitForTimeout(400);
+        const before = await middle();
+        await page.click('button[title^="Fill about 90%"]');
+        await page.waitForTimeout(400);
+        assert.ok(Math.abs(await middle() - before) < 2, `the point in the middle stays there (${before} -> ${await middle()})`);
         assert.deepEqual(errors, []);
     } finally {
         await close();
