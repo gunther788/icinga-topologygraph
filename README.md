@@ -151,7 +151,8 @@ The layout tries to:
 - **Moving around:**
   - Scroll the mouse wheel, or pinch on a trackpad, to zoom in and out around the pointer.
   - Drag to move the diagram, or hold Shift and scroll.
-- **Buttons** (top right): zoom in, zoom out, **Fit** (the whole diagram), **1:1** (100%) and **Full screen** (Esc to
+- **Buttons** (top right): zoom in, zoom out, **Fit** (the whole diagram), **Height** (the diagram's full height
+  fills the window, from its left edge; drag sideways for the rest), **1:1** (100%) and **Full screen** (Esc to
   leave).
 - **Choosing host groups:** the host group button (it shows the group being graphed) lists the host groups offered
   in the module settings, with a filter box. Tick one or several: the graph then has the hosts of all ticked
