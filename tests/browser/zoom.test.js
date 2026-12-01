@@ -87,7 +87,7 @@ test('a click opens a host, a drag does not', async () => {
     }
 });
 
-test('Height scales the diagram to about 90% of the window\'s height, keeping the middle of the view', async () => {
+test('Height scales the diagram to 90% of the window\'s height, keeping the middle of the view', async () => {
     const {page, errors, close} = await open({data: fixture('lanes'), viewport: {width: 1000, height: 700}});
     const measure = () => page.evaluate(() => {
         const viewport = document.querySelector('.topologygraph-viewport').getBoundingClientRect();
@@ -102,13 +102,12 @@ test('Height scales the diagram to about 90% of the window\'s height, keeping th
     };
     try {
         const fitted = (await transform(page)).k;
-        await page.click('button[title^="Fill about 90% of the window\'s height"]');
+        await page.click('button[title^="Fill 90% of the window\'s height"]');
         await page.waitForTimeout(400);
         const m = await measure();
         assert.ok((await transform(page)).k > fitted, 'zooms in from the fitted view of a wide, short diagram');
-        // (the layout's height has a little padding around what is drawn)
-        assert.ok(m.height > 0.86 * m.area && m.height < 0.91 * m.area, `about 90% of the height (${Math.round(m.height)} of ${m.area})`);
-        assert.ok(Math.abs(m.top - 34 - (m.bottom - 18)) < 6, 'with the same margin above and below');
+        assert.ok(m.height > 0.88 * m.area && m.height < 0.92 * m.area, `90% of the height (${Math.round(m.height)} of ${m.area})`);
+        assert.ok(Math.abs(m.top - 34 - (m.bottom - 18)) < 3, 'with the same margin above and below');
 
         // Move sideways, zoom out, and use Height again: the middle stays
         await page.mouse.move(500, 400);
@@ -119,7 +118,7 @@ test('Height scales the diagram to about 90% of the window\'s height, keeping th
         await page.click('button[title="Zoom out"]');
         await page.waitForTimeout(400);
         const before = await middle();
-        await page.click('button[title^="Fill about 90% of the window\'s height"]');
+        await page.click('button[title^="Fill 90% of the window\'s height"]');
         await page.waitForTimeout(400);
         assert.ok(Math.abs(await middle() - before) < 2, `the point in the middle stays there (${before} -> ${await middle()})`);
         assert.deepEqual(errors, []);
@@ -128,7 +127,7 @@ test('Height scales the diagram to about 90% of the window\'s height, keeping th
     }
 });
 
-test('Width scales the diagram to about 90% of the window\'s width, keeping the middle of the view', async () => {
+test('Width scales the diagram to 90% of the window\'s width, keeping the middle of the view', async () => {
     // A tall, narrow diagram: many hosts in one column
     const names = Array.from({length: 40}, (_, i) => 'host-' + i);
     const data = {
@@ -148,13 +147,12 @@ test('Width scales the diagram to about 90% of the window\'s width, keeping the 
     };
     try {
         const fitted = (await transform(page)).k;
-        await page.click('button[title^="Fill about 90% of the window\'s width"]');
+        await page.click('button[title^="Fill 90% of the window\'s width"]');
         await page.waitForTimeout(400);
         const m = await measure();
         assert.ok((await transform(page)).k > fitted, 'zooms in from the fitted view of a tall, narrow diagram');
-        // (the layout's width has its padding around what is drawn, a larger share when narrow)
-        assert.ok(m.width > 0.75 * m.area && m.width < 0.91 * m.area, `about 90% of the width (${Math.round(m.width)} of ${m.area})`);
-        assert.ok(m.left > 10 && m.right > 10, `with a margin left and right (${Math.round(m.left)}, ${Math.round(m.right)})`);
+        assert.ok(m.width > 0.88 * m.area && m.width < 0.92 * m.area, `90% of the width (${Math.round(m.width)} of ${m.area})`);
+        assert.ok(Math.abs(m.left - m.right) < 3, `with the same margin left and right (${Math.round(m.left)}, ${Math.round(m.right)})`);
 
         // Move up, zoom out, and use Width again: the middle stays
         await page.mouse.move(500, 400);
@@ -165,7 +163,7 @@ test('Width scales the diagram to about 90% of the window\'s width, keeping the 
         await page.click('button[title="Zoom out"]');
         await page.waitForTimeout(400);
         const before = await middle();
-        await page.click('button[title^="Fill about 90% of the window\'s width"]');
+        await page.click('button[title^="Fill 90% of the window\'s width"]');
         await page.waitForTimeout(400);
         assert.ok(Math.abs(await middle() - before) < 2, `the point in the middle stays there (${before} -> ${await middle()})`);
         assert.deepEqual(errors, []);
