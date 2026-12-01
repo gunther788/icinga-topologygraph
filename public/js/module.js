@@ -954,10 +954,10 @@
         return new RegExp("^" + pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
     }
 
-    // Tints for segments with these names (drawn at 5% opacity, so pastel on
+    // Tints for segments with these names (drawn at 8% opacity, so pastel on
     // a light page and faint on a dark one)
     const SEGMENT_TINTS = {red: "#e5484d", amber: "#f5a524", green: "#30a46c", blue: "#3e63dd"};
-    const TINT_OPACITY = 0.05;
+    const TINT_OPACITY = 0.08;
     let bandClipCount = 0; // clip paths need ids unique on the page
 
     // A colour seen through another at this opacity, as "rgb(r, g, b)" (the
@@ -1660,38 +1660,53 @@
                 userMoved = false;
             };
 
-            // Scale the diagram to about 90% of the window's height (zooming in
-            // past 100% if it is short), with a margin above and below to show
-            // where it ends. The point of the diagram in the middle of the view
-            // stays there, so its sides are a sideways drag away; a diagram that
-            // is then narrower than the window is centred.
+            // What is drawn (hosts, arrows, boxes, lanes), in the zoom's
+            // coordinates: Width and Height fit this rather than the layout's
+            // padded size, so the diagram itself takes the 90%
+            const drawnBox = () => {
+                const box = content.node().getBBox();
+                const t = /translate\(([-\d.e]+),([-\d.e]+)\)/.exec(content.attr("transform") || "") || [0, 0, 0];
+                return box.width && box.height
+                    ? {x: box.x + +t[1], y: box.y + +t[2], width: box.width, height: box.height}
+                    : {x: 0, y: 0, width, height};
+            };
+
+            // Scale the diagram to 90% of the window's height (zooming in past
+            // 100% if it is short), centred vertically, so a margin above and
+            // below shows where it ends. The point of the diagram in the middle
+            // of the view stays there, so its sides are a sideways drag away; a
+            // diagram that is then narrower than the window is centred.
             const fitHeight = () => {
                 const area = drawingArea();
                 if (!area.width || !area.height) return;
+                const box = drawnBox();
                 const [min, max] = zoom.scaleExtent();
-                const k = Math.max(min, Math.min(max, 0.9 * area.height / height));
+                const k = Math.max(min, Math.min(max, 0.9 * area.height / box.height));
                 const now = d3.zoomTransform(svg.node());
-                const middle = (area.width / 2 - now.x) / now.k; // in the diagram's own coordinates
-                const x = width * k <= area.width ? (area.width - width * k) / 2 : area.width / 2 - middle * k;
-                const t = d3.zoomIdentity.translate(x, reservedTop + (area.height - height * k) / 2).scale(k);
-                svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, t);
+                const middle = (area.width / 2 - now.x) / now.k; // in the zoom's own coordinates
+                const x = box.width * k <= area.width
+                    ? area.width / 2 - (box.x + box.width / 2) * k
+                    : area.width / 2 - middle * k;
+                const y = reservedTop + area.height / 2 - (box.y + box.height / 2) * k;
+                svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, d3.zoomIdentity.translate(x, y).scale(k));
             };
 
-            // The same for the width: about 90% of the window's width, centred,
+            // The same for the width: 90% of the window's width, centred,
             // keeping the point of the diagram in the vertical middle of the
             // view there (a diagram then shorter than the window is centred)
             const fitWidth = () => {
                 const area = drawingArea();
                 if (!area.width || !area.height) return;
+                const box = drawnBox();
                 const [min, max] = zoom.scaleExtent();
-                const k = Math.max(min, Math.min(max, 0.9 * area.width / width));
+                const k = Math.max(min, Math.min(max, 0.9 * area.width / box.width));
                 const now = d3.zoomTransform(svg.node());
-                const middle = (reservedTop + area.height / 2 - now.y) / now.k; // in the diagram's own coordinates
-                const y = height * k <= area.height
-                    ? reservedTop + (area.height - height * k) / 2
+                const middle = (reservedTop + area.height / 2 - now.y) / now.k;
+                const y = box.height * k <= area.height
+                    ? reservedTop + area.height / 2 - (box.y + box.height / 2) * k
                     : reservedTop + area.height / 2 - middle * k;
-                const t = d3.zoomIdentity.translate((area.width - width * k) / 2, y).scale(k);
-                svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, t);
+                const x = area.width / 2 - (box.x + box.width / 2) * k;
+                svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, d3.zoomIdentity.translate(x, y).scale(k));
             };
 
             // --- Data, subset and drawing ---------------------------------------
@@ -2643,8 +2658,8 @@
                 ["+", "Zoom in", () => svg.transition().duration(200).call(zoom.scaleBy, 1.4)],
                 ["\u2212", "Zoom out", () => svg.transition().duration(200).call(zoom.scaleBy, 1 / 1.4)],
                 ["Fit", "Fit the whole diagram", () => fit(true)],
-                ["Width", "Fill about 90% of the window's width, keeping the middle of the view (drag up and down for the rest)", fitWidth],
-                ["Height", "Fill about 90% of the window's height, keeping the middle of the view (drag sideways for the rest)", fitHeight],
+                ["Width", "Fill 90% of the window's width, keeping the middle of the view (drag up and down for the rest)", fitWidth],
+                ["Height", "Fill 90% of the window's height, keeping the middle of the view (drag sideways for the rest)", fitHeight],
                 ["1:1", "Show at 100%", () => {
                     const t = d3.zoomTransform(svg.node());
                     svg.transition().duration(250).call(zoom.scaleBy, 1 / t.k);
