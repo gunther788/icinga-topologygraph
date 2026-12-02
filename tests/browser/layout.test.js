@@ -55,3 +55,27 @@ test('hosts that are parents of the same children share one box', async () => {
         await close();
     }
 });
+
+test('hosts of one kind line up, as far as their parents allow', async () => {
+    // Five projects under one cluster; three have an endpoint below them,
+    // two have nothing below them and would otherwise sit with the endpoints
+    const n = (name, kind) => ({name, label: name, state: 0, last_check: 1, member: true, link: '#' + name, kind});
+    const projects = ['infra-elastic', 'operators', 'cookiedump-lab', 'infra-monitoring', 'infrastructure'];
+    const data = {
+        nodes: [n('cluster', 'cluster'), n('lonely', 'project')].concat(projects.map(p => n(p, 'project')),
+            ['ep-1', 'ep-2', 'ep-3'].map(e => n(e, 'endpoint'))),
+        links: projects.map(p => ({source: 'cluster', target: p})).concat(
+            [['cookiedump-lab', 'ep-1'], ['infra-monitoring', 'ep-2'], ['infrastructure', 'ep-3']].map(([source, target]) => ({source, target})))
+    };
+    const {page, errors, close} = await open({data});
+    try {
+        const x = await page.$$eval('.topologygraph-viewport svg a', as => Object.fromEntries(as.map(a =>
+            [a.getAttribute('href').slice(1), +/translate\(([-\d.e]+)/.exec(a.getAttribute('transform'))[1]])));
+        assert.equal(new Set(projects.map(p => x[p])).size, 1, 'all five projects in one column');
+        assert.ok(x['ep-1'] < x['infra-elastic'], 'left of them, the endpoints');
+        assert.equal(x.lonely, x['infra-elastic'], 'a project without parents or children joins them too');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});

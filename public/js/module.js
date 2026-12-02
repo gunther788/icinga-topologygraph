@@ -149,9 +149,45 @@
     function assignLevels(nodes, links, rankOf = null) {
         const names = new Set(nodes.map(n => n.name));
         const children = new Map(nodes.map(n => [n.name, []]));
+        const parents = new Map(nodes.map(n => [n.name, []]));
         links.forEach(l => {
-            if (names.has(l.source) && names.has(l.target)) children.get(l.source).push(l.target);
+            if (names.has(l.source) && names.has(l.target)) {
+                children.get(l.source).push(l.target);
+                parents.get(l.target).push(l.source);
+            }
         });
+        // Hosts of one kind (vars.kind) line up: a host moves right into the
+        // level most hosts of its kind are in (the right one of equals), if
+        // that stays left of all its parents; never left. E.g. a
+        // project nothing depends on joins the other projects instead of
+        // sitting with the endpoints.
+        const kindOf = new Map(nodes.map(n => [n.name, n.kind || null]));
+        const alignKinds = level => {
+            const counts = new Map(); // kind -> level -> hosts
+            level.forEach((value, name) => {
+                const kind = kindOf.get(name);
+                if (!kind) return;
+                if (!counts.has(kind)) counts.set(kind, new Map());
+                counts.get(kind).set(value, (counts.get(kind).get(value) || 0) + 1);
+            });
+            // The level most hosts of each kind are in (the right one of equals)
+            const usual = new Map();
+            counts.forEach((byLevel, kind) => {
+                let best = null;
+                byLevel.forEach((count, value) => {
+                    if (!best || count > best.count || (count === best.count && value > best.value)) best = {value, count};
+                });
+                usual.set(kind, best.value);
+            });
+            nodes.forEach(n => {
+                const kind = kindOf.get(n.name);
+                if (!kind) return;
+                const target = usual.get(kind);
+                const limit = Math.min(Infinity, ...parents.get(n.name).map(p => level.get(p))) - 1;
+                if (target > level.get(n.name) && target <= limit) level.set(n.name, target);
+            });
+            return level;
+        };
         const compute = floor => {
             const level = new Map();
             const visiting = new Set();
@@ -166,7 +202,7 @@
                 return value;
             };
             nodes.forEach(n => levelOf(n.name));
-            return level;
+            return alignKinds(level);
         };
         const plain = compute(() => 0);
         const result = level => ({level, highest: Math.max(0, ...level.values())});
@@ -958,6 +994,7 @@
     // a light page and faint on a dark one)
     const SEGMENT_TINTS = {red: "#e5484d", amber: "#f5a524", green: "#30a46c", blue: "#3e63dd"};
     const TINT_OPACITY = 0.08;
+    const TINT_PAD = 12; // tint beyond a segment's outermost hosts
     let bandClipCount = 0; // clip paths need ids unique on the page
 
     // A colour seen through another at this opacity, as "rgb(r, g, b)" (the
@@ -1027,6 +1064,15 @@
                 const after = nodes.filter(n => options.rankOf(n) === r).map(n => left(n.name));
                 const a = Math.max(...before), b = Math.min(...after);
                 if (a < b) geo.dividers.push({x: (a + b) / 2, left: options.segments[used[i]], right: options.segments[r]});
+            });
+            // How far each segment's hosts reach, so its tint stops there
+            geo.segmentExtents = {};
+            used.forEach(r => {
+                const names = nodes.filter(n => options.rankOf(n) === r).map(n => n.name);
+                geo.segmentExtents[options.segments[r]] = {
+                    x0: Math.min(...names.map(left)) - TINT_PAD,
+                    x1: Math.max(...names.map(right)) + TINT_PAD
+                };
             });
             // Room above the hosts for the segments' names (lanes have it already)
             if (geo.dividers.length && !geo.lanes.length) {
@@ -1945,11 +1991,17 @@
                 let tintAt = () => null; // the tint under a point, for the name plates
                 if ((geo.dividers || []).length) {
                     const dividers = geo.dividers.slice().sort((a, b) => a.x - b.x);
-                    const columns = [{x0: 4, x1: dividers[0].x, name: dividers[0].left}]
+                    // Between the dividers; the outer ends stop at the
+                    // segment's own outermost hosts (and the band), so hosts in
+                    // no segment beyond them aren't tinted
+                    const extent = name => (geo.segmentExtents || {})[name] || {x0: 4, x1: geo.width - 4};
+                    const columns = [{x0: Math.max(4, extent(dividers[0].left).x0), x1: dividers[0].x, name: dividers[0].left}]
                         .concat(dividers.map((d, i) => ({
-                            x0: d.x, x1: i + 1 < dividers.length ? dividers[i + 1].x : geo.width - 4, name: d.right
+                            x0: d.x,
+                            x1: i + 1 < dividers.length ? dividers[i + 1].x : Math.min(geo.width - 4, extent(d.right).x1),
+                            name: d.right
                         })))
-                        .filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()]);
+                        .filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()] && c.x1 > c.x0);
                     const bands = (geo.lanes || []).length
                         ? geo.lanes.map(b => ({y0: b.y0 + 2, y1: b.y1 - 2}))
                         : [{y0: geo.top + 2, y1: geo.top + geo.height - 2}];
@@ -2173,7 +2225,8 @@
                         d.fullLabel !== d.name && d.fullLabel !== d.label ? "display name: " + d.fullLabel : null,
                         d.sources ? "objects: " + d.sources.map(s => s.name + " (" + stateName(s) + ")").join(", ") : null,
                         d.kind ? "kind: " + d.kind : null,
-                        rankOf(d) >= 0 ? "segment: " + segments[rankOf(d)] : null,
+                        rankOf(d) >= 0 ? "segment: " + segments[rankOf(d)]
+                            : segmentsOn && segments.length ? "segment: none" : null,
                         d.zone ? "zone: " + d.zone : null,
                         d.aggregate ? d.aggregate.mode + ": needs " + aggregateText(d.aggregate)
                             + (d.aggregate.sources ? " (sources: " + d.aggregate.sources + ")" : "") : null,

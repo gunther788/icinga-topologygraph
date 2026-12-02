@@ -31,7 +31,9 @@ group, the host groups offered on the page, and the refresh interval.
   parents are configured and data usually flows.
 - **Levels:** a host's level is its distance from the hosts without children on the left: those are level 0, and a
   parent sits one level past its deepest child. Each level is one column, so parents with the same level, and in
-  particular parents of the same children, always share a column, and every arrow points right.
+  particular parents of the same children, always share a column, and every arrow points right. Hosts with the same
+  `vars.kind` line up: a host moves right into the column most hosts of its kind are in, as long as that stays left of
+  all its parents. A project nothing depends on then sits with the other projects instead of with the endpoints.
 - **Rightmost column:** the hosts at the highest level (they never have parents) form the rightmost column. Hosts
   there that are parents of exactly the same children are drawn together in one rounded box with a single exit
   point for their arrows, and the column is wrapped into several side-by-side sub-columns, so a long list of checks
@@ -129,7 +131,9 @@ group, the host groups offered on the page, and the refresh interval.
     depends on fca-nightly.alfa2 (amber)`, and the browser console lists all of them.
 
     Segments named `red`, `amber`, `green` or `blue` get a light tint of that colour between the dividers, within
-    the lanes' outlines (or one band around the drawing without lanes), never on the page itself.
+    the lanes' outlines (or one band around the drawing without lanes), never on the page itself. The outer ends of
+    the tints stop at the segment's own outermost hosts, so hosts in no segment beyond them stay untinted; their
+    hover text says `segment: none`.
 
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
   `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** when they use
