@@ -333,3 +333,21 @@ test('hosts of one kind line up per segment, so segments stay apart', async () =
         await close();
     }
 });
+
+test('a graph with hosts of only one segment is tinted too', async () => {
+    const n = name => ({name, label: name, state: 0, last_check: 1, member: true, link: '#' + name, groups: ['green', 'dc1']});
+    const data = {
+        nodes: ['cluster', 'p1', 'p2'].map(n),
+        links: [{source: 'cluster', target: 'p1'}, {source: 'cluster', target: 'p2'}],
+        segments: ['red', 'amber', 'green', 'blue']
+    };
+    const {page, errors, close} = await open({data});
+    try {
+        const t = await tints(page);
+        assert.deepEqual([...new Set(t.map(x => x.segment))], ['green']);
+        assert.equal((await view(page)).dividers.length, 0, 'no divider, nothing to divide');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});

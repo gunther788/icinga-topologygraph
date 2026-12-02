@@ -1054,23 +1054,36 @@
             childSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.child))],
             parentSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.parent))]
         }));
-        if (levels.separated) {
+        geo.dividerProblems = [];
+        geo.segmentExtents = {};
+        const used = options.rankOf
+            ? [...new Set(nodes.map(n => options.rankOf(n)).filter(r => r >= 0))].sort((a, b) => a - b) : [];
+        if (used.length && (levels.separated || used.length === 1)) {
             const labelWidth = measureLabels(nodes);
             const boxOf = new Map();
             geo.boxes.forEach(box => box.names.forEach(name => boxOf.set(name, box)));
             const left = name => boxOf.has(name) ? boxOf.get(name).x0 : geo.coords.get(name).x - LABEL_OFFSET - labelWidth.get(name);
             const right = name => boxOf.has(name) ? boxOf.get(name).x1 : geo.coords.get(name).x + 9;
-            const used = [...new Set(nodes.map(n => options.rankOf(n)).filter(r => r >= 0))].sort((a, b) => a - b);
+            const namesIn = r => nodes.filter(n => options.rankOf(n) === r).map(n => n.name);
             used.slice(1).forEach((r, i) => {
-                const before = nodes.filter(n => options.rankOf(n) === used[i]).map(n => right(n.name));
-                const after = nodes.filter(n => options.rankOf(n) === r).map(n => left(n.name));
-                const a = Math.max(...before), b = Math.min(...after);
-                if (a < b) geo.dividers.push({x: (a + b) / 2, left: options.segments[used[i]], right: options.segments[r]});
+                const before = namesIn(used[i]), after = namesIn(r);
+                const furthest = before.reduce((a, b) => right(b) > right(a) ? b : a);
+                const nearest = after.reduce((a, b) => left(b) < left(a) ? b : a);
+                const a = right(furthest), b = left(nearest);
+                if (a < b) {
+                    geo.dividers.push({x: (a + b) / 2, left: options.segments[used[i]], right: options.segments[r]});
+                } else {
+                    // Kept apart by level, but a host of one still reaches past
+                    // a host of the next (e.g. a long name), so no straight
+                    // divider fits between them: say which
+                    geo.dividerProblems.push({
+                        left: options.segments[used[i]], right: options.segments[r], leftHost: furthest, rightHost: nearest
+                    });
+                }
             });
             // How far each segment's hosts reach, so its tint stops there
-            geo.segmentExtents = {};
             used.forEach(r => {
-                const names = nodes.filter(n => options.rankOf(n) === r).map(n => n.name);
+                const names = namesIn(r);
                 geo.segmentExtents[options.segments[r]] = {
                     x0: Math.min(...names.map(left)) - TINT_PAD,
                     x1: Math.max(...names.map(right)) + TINT_PAD
@@ -1974,10 +1987,15 @@
                 const conflicts = geo.segmentConflicts || [];
                 const conflictText = c => `${c.child} (${c.childSegment}) depends on ${c.parent} (${c.parentSegment})`
                     + (c.via.length ? " via " + c.via.join(", ") : "");
+                // ... or why there is no divider between two of them
+                const problems = geo.dividerProblems || [];
                 segmentNote.textContent = conflicts.length
                     ? "Segments not drawn: " + conflictText(conflicts[0])
                         + (conflicts.length > 1 ? ` and ${conflicts.length - 1} more` : "") + " \u00b7 "
-                    : "";
+                    : problems.length
+                        ? problems.map(p => `No divider between ${p.left} and ${p.right}: ${p.leftHost} (${p.left}) reaches past `
+                            + `${p.rightHost} (${p.right})`).join("; ") + " \u00b7 "
+                        : "";
                 if (conflicts.length && window.console) {
                     console.info("topologygraph: segments not drawn because of these dependencies:\n"
                         + conflicts.map(conflictText).join("\n"));
@@ -1991,19 +2009,20 @@
                 // the dividers and within the lanes' outlines (or one band
                 // around the drawing without lanes), never on the page itself
                 let tintAt = () => null; // the tint under a point, for the name plates
-                if ((geo.dividers || []).length) {
-                    const dividers = geo.dividers.slice().sort((a, b) => a.x - b.x);
-                    // Between the dividers; the outer ends stop at the
-                    // segment's own outermost hosts (and the band), so hosts in
-                    // no segment beyond them aren't tinted
-                    const extent = name => (geo.segmentExtents || {})[name] || {x0: 4, x1: geo.width - 4};
-                    const columns = [{x0: Math.max(4, extent(dividers[0].left).x0), x1: dividers[0].x, name: dividers[0].left}]
-                        .concat(dividers.map((d, i) => ({
-                            x0: d.x,
-                            x1: i + 1 < dividers.length ? dividers[i + 1].x : Math.min(geo.width - 4, extent(d.right).x1),
-                            name: d.right
-                        })))
-                        .filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()] && c.x1 > c.x0);
+                // Each segment over its own hosts, reaching to a divider where
+                // there is one: a segment without a divider (only one shown,
+                // or no room for a straight one) is still tinted
+                const extents = geo.segmentExtents || {};
+                const columns = Object.keys(extents).map(name => {
+                    const before = (geo.dividers || []).find(d => d.right === name);
+                    const after = (geo.dividers || []).find(d => d.left === name);
+                    return {
+                        x0: Math.max(4, before ? before.x : extents[name].x0),
+                        x1: Math.min(geo.width - 4, after ? after.x : extents[name].x1),
+                        name
+                    };
+                }).filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()] && c.x1 > c.x0);
+                if (columns.length) {
                     const bands = (geo.lanes || []).length
                         ? geo.lanes.map(b => ({y0: b.y0 + 2, y1: b.y1 - 2}))
                         : [{y0: geo.top + 2, y1: geo.top + geo.height - 2}];
