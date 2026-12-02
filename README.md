@@ -32,7 +32,7 @@ group, the host groups offered on the page, and the refresh interval.
 - **Levels:** a host's level is its distance from the hosts without children on the left: those are level 0, and a
   parent sits one level past its deepest child. Each level is one column, so parents with the same level, and in
   particular parents of the same children, always share a column, and every arrow points right. Hosts with the same
-  `vars.kind` line up: a host moves right into the column most hosts of its kind are in, as long as that stays left of
+  `vars.kind` line up: a host moves right into the rightmost column its kind is in, as far as that stays left of
   all its parents, and within its segment. A project nothing depends on then sits with the other projects instead
   of with the endpoints, while amber and green projects stay on their own sides.
 - **Rightmost column:** the hosts at the highest level (they never have parents) form the rightmost column. Hosts
