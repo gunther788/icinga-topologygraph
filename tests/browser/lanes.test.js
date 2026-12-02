@@ -275,3 +275,31 @@ test('no tints without a divider, nor for segments of other names', async () => 
         await named.close();
     }
 });
+
+test('hosts in no segment are not tinted, and say so', async () => {
+    const data = fixture('lanes');
+    // core-router: in no segment, a parent of both gateways, so it sits
+    // right of the green hosts; monitoring-probe: in no segment, far left
+    data.nodes.push({name: 'core-router', label: 'core-router', state: 0, last_check: 1, member: true, link: '#core-router', groups: []});
+    data.links.push({source: 'core-router', target: 'fca-nightly.alfa1.test.swsnet.ch'},
+        {source: 'core-router', target: 'fca-nightly.alfa2.test.swsnet.ch'});
+    // (the instance and ext in no segment either, so amber starts at the endpoints)
+    ['fca_nightly_instance', 'ra.nightly.fca.swisssign.xyz'].forEach(name => {
+        data.nodes.find(n => n.name === name).groups = [];
+    });
+    const {page, errors, close} = await open({data, viewport: {width: 1700, height: 700}});
+    try {
+        const t = await tints(page);
+        const v = await view(page);
+        assert.ok(t.length > 0);
+        for (const name of ['monitoring-probe', 'core-router']) {
+            const host = v.hosts[name];
+            assert.ok(!t.some(x => host.x > x.x0 && host.left < x.x1 && host.y > x.y0 && host.y < x.y1), `${name} is outside every tint`);
+            assert.match(host.title, /^segment: none$/m);
+        }
+        assert.match(v.hosts.fca_nightly.title, /^segment: green$/m);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
