@@ -134,7 +134,10 @@ group, the host groups offered on the page, and the refresh interval.
     Segments named `red`, `amber`, `green` or `blue` get a light tint of that colour between the dividers, within
     the lanes' outlines (or one band around the drawing without lanes), never on the page itself. The outer ends of
     the tints stop at the segment's own outermost hosts, so hosts in no segment beyond them stay untinted; their
-    hover text says `segment: none`.
+    hover text says `segment: none`. A segment without a divider (the only one shown, or no room for a straight
+    divider) is still tinted over its own hosts. If two segments are kept apart but a host of one still reaches past a
+    host of the next, the bottom bar names both (`No divider between amber and green: X (amber) reaches past Y
+    (green)`).
 
   **Lanes** and **Segments** in the controls switch each off (kept in the address as `lanes=off` and
   `segments=off`). **Lanes** appears when the hosts drawn fall into more than one lane, **Segments** when they use
