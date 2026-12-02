@@ -160,8 +160,10 @@
         // level most hosts of its kind are in (the right one of equals), if
         // that stays left of all its parents; never left. E.g. a
         // project nothing depends on joins the other projects instead of
-        // sitting with the endpoints.
-        const kindOf = new Map(nodes.map(n => [n.name, n.kind || null]));
+        // sitting with the endpoints. Kinds line up per segment, so amber
+        // projects and green projects keep to their own sides.
+        const kindOf = new Map(nodes.map(n => [n.name,
+            n.kind ? n.kind + "\u0001" + (rankOf ? rankOf(n) : -1) : null]));
         const alignKinds = level => {
             const counts = new Map(); // kind -> level -> hosts
             level.forEach((value, name) => {

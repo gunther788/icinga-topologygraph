@@ -33,7 +33,8 @@ group, the host groups offered on the page, and the refresh interval.
   parent sits one level past its deepest child. Each level is one column, so parents with the same level, and in
   particular parents of the same children, always share a column, and every arrow points right. Hosts with the same
   `vars.kind` line up: a host moves right into the column most hosts of its kind are in, as long as that stays left of
-  all its parents. A project nothing depends on then sits with the other projects instead of with the endpoints.
+  all its parents, and within its segment. A project nothing depends on then sits with the other projects instead
+  of with the endpoints, while amber and green projects stay on their own sides.
 - **Rightmost column:** the hosts at the highest level (they never have parents) form the rightmost column. Hosts
   there that are parents of exactly the same children are drawn together in one rounded box with a single exit
   point for their arrows, and the column is wrapped into several side-by-side sub-columns, so a long list of checks
