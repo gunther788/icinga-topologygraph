@@ -149,9 +149,45 @@
     function assignLevels(nodes, links, rankOf = null) {
         const names = new Set(nodes.map(n => n.name));
         const children = new Map(nodes.map(n => [n.name, []]));
+        const parents = new Map(nodes.map(n => [n.name, []]));
         links.forEach(l => {
-            if (names.has(l.source) && names.has(l.target)) children.get(l.source).push(l.target);
+            if (names.has(l.source) && names.has(l.target)) {
+                children.get(l.source).push(l.target);
+                parents.get(l.target).push(l.source);
+            }
         });
+        // Hosts of one kind (vars.kind) line up: a host moves right into the
+        // level most hosts of its kind are in (the right one of equals), if
+        // that stays left of all its parents; never left. E.g. a
+        // project nothing depends on joins the other projects instead of
+        // sitting with the endpoints.
+        const kindOf = new Map(nodes.map(n => [n.name, n.kind || null]));
+        const alignKinds = level => {
+            const counts = new Map(); // kind -> level -> hosts
+            level.forEach((value, name) => {
+                const kind = kindOf.get(name);
+                if (!kind) return;
+                if (!counts.has(kind)) counts.set(kind, new Map());
+                counts.get(kind).set(value, (counts.get(kind).get(value) || 0) + 1);
+            });
+            // The level most hosts of each kind are in (the right one of equals)
+            const usual = new Map();
+            counts.forEach((byLevel, kind) => {
+                let best = null;
+                byLevel.forEach((count, value) => {
+                    if (!best || count > best.count || (count === best.count && value > best.value)) best = {value, count};
+                });
+                usual.set(kind, best.value);
+            });
+            nodes.forEach(n => {
+                const kind = kindOf.get(n.name);
+                if (!kind) return;
+                const target = usual.get(kind);
+                const limit = Math.min(Infinity, ...parents.get(n.name).map(p => level.get(p))) - 1;
+                if (target > level.get(n.name) && target <= limit) level.set(n.name, target);
+            });
+            return level;
+        };
         const compute = floor => {
             const level = new Map();
             const visiting = new Set();
@@ -166,7 +202,7 @@
                 return value;
             };
             nodes.forEach(n => levelOf(n.name));
-            return level;
+            return alignKinds(level);
         };
         const plain = compute(() => 0);
         const result = level => ({level, highest: Math.max(0, ...level.values())});
