@@ -303,3 +303,33 @@ test('hosts in no segment are not tinted, and say so', async () => {
         await close();
     }
 });
+
+test('hosts of one kind line up per segment, so segments stay apart', async () => {
+    // A green cluster with three green projects (each over a green worker)
+    // and two amber projects (one over an amber endpoint, one over nothing).
+    // Lining all five projects up would pull the amber ones into the green
+    // projects' column.
+    const n = (name, kind, segment) => ({name, label: name, state: 0, last_check: 1, member: true, link: '#' + name, kind, groups: [segment]});
+    const L = (source, target) => ({source, target});
+    const data = {
+        nodes: [n('cluster', 'cluster', 'green'),
+            n('g1', 'project', 'green'), n('g2', 'project', 'green'), n('g3', 'project', 'green'),
+            n('w1', 'worker', 'green'), n('w2', 'worker', 'green'), n('w3', 'worker', 'green'),
+            n('a1', 'project', 'amber'), n('a2', 'project', 'amber'), n('e1', 'endpoint', 'amber')],
+        links: [L('cluster', 'g1'), L('cluster', 'g2'), L('cluster', 'g3'), L('g1', 'w1'), L('g2', 'w2'), L('g3', 'w3'),
+            L('cluster', 'a1'), L('cluster', 'a2'), L('a1', 'e1')],
+        segments: ['red', 'amber', 'green', 'blue']
+    };
+    const {page, errors, close} = await open({data, viewport: {width: 1400, height: 700}});
+    try {
+        const v = await view(page);
+        assert.equal(await page.textContent('.topologygraph-segment-note'), '', 'no conflict');
+        assert.equal(v.dividers.length, 1, 'a divider');
+        assert.ok((await tints(page)).length > 0, 'and tints');
+        assert.equal(v.hosts.a1.x, v.hosts.a2.x, 'the amber projects line up with each other');
+        assert.ok(v.hosts.a1.x < v.dividers[0] && v.hosts.g1.left > v.dividers[0], 'on their own side');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
