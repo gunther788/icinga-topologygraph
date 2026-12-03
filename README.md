@@ -170,7 +170,7 @@ The layout tries to:
   the window's height, with a margin above and below; the point in the middle of the view stays there, so drag
   sideways for the rest), **1:1** (100%) and **Full screen** (Esc to
   leave).
-- **Host group links:** the host groups listed in the **Host group links** setting appear as links in a box at the
+- **Quick links:** the host groups listed in the **Quick links** setting appear as links in a box at the
   top left (patterns like `xray*` list the matching offered host groups). Each opens the graph of that host group
   with the options ticked on the page (notified services, collapsed members, short names, kinds, lanes, segments),
   without a host or host group selection; the one shown is in bold. The box's heading folds it away, which this
@@ -278,7 +278,7 @@ apply Dependency "host-parent" for (parent in host.vars.parents) to Host {
    - **Default host group:** graphed until another is chosen on the page (default `synthetic`);
    - **Offered host groups:** the host groups that can be chosen on the page, one pattern per line (see below);
    - **Lanes**, **Hosts in no lane** and **Segments:** see [What the graph shows](#what-the-graph-shows);
-   - **Host group links:** host groups to link to, top left (see [Using it](#using-it));
+   - **Quick links:** host groups to link to, top left (see [Using it](#using-it));
    - **Refresh interval:** seconds between updates while the graph is open (default 15, at least 5).
 4. Save the changes, then open **Topology Graph** from the menu.
 

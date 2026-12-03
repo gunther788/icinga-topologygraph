@@ -2689,8 +2689,8 @@
             function renderLinks() {
                 const groups = linkGroups();
                 linkBox.hidden = !groups.length;
-                linkHead.textContent = "Host groups " + (linksFolded ? "\u25b8" : "\u25be");
-                linkHead.title = linksFolded ? "Show the host group links" : "Hide the host group links";
+                linkHead.textContent = "Quick links " + (linksFolded ? "\u25b8" : "\u25be");
+                linkHead.title = linksFolded ? "Show the quick links" : "Hide the quick links";
                 linkList.hidden = linksFolded;
                 linkList.replaceChildren(...groups.map(g => {
                     const a = document.createElement("a");
@@ -2763,7 +2763,7 @@
                 groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
-            // Links to the host groups listed in the settings, top left: each
+            // Quick links to the host groups listed in the settings, top left: each
             // opens the graph of that host group with the options ticked here
             // (no host or host group selection). Folded away with its heading,
             // remembered per browser.
