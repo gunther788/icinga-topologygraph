@@ -2194,6 +2194,25 @@
                     .attr("stroke-width", 2);
                 const sourceCircles = sourceDots.append("circle").attr("r", 5);
 
+                // The name opens the host, the dot (and its service ring) the
+                // host's services: one link per host, whose address changes
+                // while the pointer is on the dot, so Icinga Web's own link
+                // handling (and opening in a new tab) keeps working. The extra
+                // dots open their own object's services.
+                const sourceOf = s => (s.owner.sources || [])[s.index] || {};
+                node.filter(d => !!d.services_link).append("circle")
+                    .attr("class", "topologygraph-dot-link")
+                    .attr("r", 9.5)
+                    .attr("fill", "transparent")
+                    .on("mouseenter", function (event, d) { this.parentNode.setAttribute("href", d.services_link); })
+                    .on("mouseleave", function (event, d) { this.parentNode.setAttribute("href", d.link); });
+                sourceDots.filter(s => !!sourceOf(s).services_link).append("circle")
+                    .attr("class", "topologygraph-dot-link")
+                    .attr("r", 9.5)
+                    .attr("fill", "transparent")
+                    .on("mouseenter", function (event, s) { this.closest("a").setAttribute("href", sourceOf(s).services_link); })
+                    .on("mouseleave", function (event, s) { this.closest("a").setAttribute("href", s.owner.link); });
+
                 const labels = node.append("text")
                     .attr("x", d => -LABEL_OFFSET - extraSources(d) * SOURCE_STEP)
                     .attr("dy", "0.32em")
@@ -2257,6 +2276,7 @@
                         d.fullLabel !== d.name && d.fullLabel !== d.label ? "display name: " + d.fullLabel : null,
                         d.sources ? "objects: " + d.sources.map(s => s.name + " (" + stateName(s) + ")").join(", ") : null,
                         d.kind ? "kind: " + d.kind : null,
+                        d.services_link ? "click: the name opens the host, the dot its services" : null,
                         rankOf(d) >= 0 ? "segment: " + segments[rankOf(d)]
                             : segmentsOn && segments.length ? "segment: none" : null,
                         d.zone ? "zone: " + d.zone : null,

@@ -150,8 +150,9 @@ group, the host groups offered on the page, and the refresh interval.
 - **Hosts outside the group:** they're drawn faded and in italics. "The group" is the host group being graphed, or
   any of them when several are.
 - **Hovering a host:** highlights everything above and below it, along with the arrows on those chains, and dims
-  the rest. The hover text shows the host's state, its service counts and its zone. Click a host to open it in
-  Icinga Web.
+  the rest. The hover text shows the host's state, its service counts and its zone. Click a host's name to open it in
+  Icinga Web, or its dot (or service ring) to open the list of its services; each extra dot of a host checked from
+  several zones opens that object's services.
 
 The layout tries to:
 

@@ -244,7 +244,7 @@ final class GraphBuilder
         return is_string($value) && trim($value) !== '' ? trim($value) : null;
     }
 
-    public static function build(array $selection, array $hosts, $services, $hostPath, $aggregates = null)
+    public static function build(array $selection, array $hosts, $services, $hostPath, $aggregates = null, $servicesPath = null)
     {
         $hostsByName = [];
         foreach ($hosts as $host) {
@@ -295,7 +295,9 @@ final class GraphBuilder
                 // The machine behind the host object (vars.real_host): host
                 // objects with the same one are drawn as one row, a dot each
                 'real_host'    => self::stringVar($attrs, Aggregation::REAL_HOST),
-                'link'         => $hostPath . rawurlencode($name)
+                'link'         => $hostPath . rawurlencode($name),
+                // Its services (Icinga Web's list filtered to the host), if known
+                'services_link' => $servicesPath === null ? null : $servicesPath . rawurlencode($name)
             ];
         }
 
