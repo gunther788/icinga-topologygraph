@@ -90,6 +90,18 @@ class ModuleconfigForm extends ConfigForm
             'required' => false,
         ]);
 
+        $this->addElement('select', 'graph_lane_other', [
+            'label' => 'Hosts in no lane',
+            'description' => 'Hosts in none of the lane groups: in one lane with the hosts in several of them, between'
+                . ' the lanes ("dc1 + dc2"), or in a lane "other" of their own at the bottom',
+            'multiOptions' => [
+                'shared'   => 'With the hosts in several lanes',
+                'separate' => 'In a lane of their own',
+            ],
+            'value' => 'shared',
+            'required' => false,
+        ]);
+
         $this->addElement('text', 'graph_segments', [
             'label' => 'Segments',
             'description' => 'Host groups that split the graph into segments side by side, from left to right,'

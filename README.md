@@ -118,8 +118,10 @@ group, the host groups offered on the page, and the refresh interval.
   option only appears when some host has a kind.
 - **Lanes and segments:** two settings group the graph so similar hosts sit together.
   - **Lanes** (default `dc1, dc2`): host groups that split the graph into horizontal bands, drawn as dotted
-    outlines with the group's name. A host in one of them goes into its lane, a host in several into a lane for
-    that combination (`dc1 + dc2`, between the dc1 and dc2 lanes), a host in none into "other" at the bottom. Each lane is laid out on its own, with the same
+    outlines with the group's name. A host in one of them goes into its lane. Hosts in several of them and hosts in
+    none share one lane in the middle (`dc1 + dc2`, between the dc1 and dc2 lanes; "shared" with more than two
+    lanes). With **Hosts in no lane** set to *In a lane of their own*, each combination gets a lane between its
+    groups' instead, and hosts in none a lane "other" at the bottom. Each lane is laid out on its own, with the same
     columns in every lane, so the dc1 and dc2 copies of a host line up; arrows between lanes cross the borders.
     Wildcards work, e.g. `cluster-*` makes a lane per matching group.
   - **Segments** (default `red, amber, green, blue`, e.g. internet-facing, DMZ, internal, management): host groups

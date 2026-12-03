@@ -1786,6 +1786,7 @@
             let lanesOn = urlState.lanes; // lanes by host group (standard layout)
             let segmentsOn = urlState.segments; // segments side by side (standard layout)
             let lanePatterns = []; // host group patterns that make lanes, from the settings
+            let laneOther = "shared"; // hosts in none of them: with those in several ("shared") or "separate"
             let segments = []; // host group patterns that make segments, left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
             const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, shortNames: shortOn,
@@ -1815,13 +1816,23 @@
                     const re = globRegex(pattern);
                     (n.groups || []).filter(g => re.test(g)).sort().forEach(g => { if (!matched.includes(g)) matched.push(g); });
                 });
-                // Lanes in the order of the settings; a host in several of the
-                // groups gets a lane between theirs ("dc1 + dc2" between dc1
-                // and dc2), and a host in none a lane at the bottom
-                if (!matched.length) return {key: "", label: "other", order: 1e9};
+                // Lanes in the order of the settings. By default, hosts in
+                // several of the groups and hosts in none share one lane in the
+                // middle ("dc1 + dc2" between dc1 and dc2); with the setting
+                // "separate", each combination gets a lane between its groups'
+                // and hosts in none a lane "other" at the bottom.
                 const index = group => lanePatterns.findIndex(p => globRegex(p).test(group));
+                if (matched.length === 1) return {key: matched[0], label: matched[0], order: index(matched[0])};
+                if (laneOther !== "separate") {
+                    return {
+                        key: "\u0000shared",
+                        label: lanePatterns.length === 2 ? lanePatterns.join(" + ") : "shared",
+                        order: (lanePatterns.length - 1) / 2 + 1e-6
+                    };
+                }
+                if (!matched.length) return {key: "", label: "other", order: 1e9};
                 const key = matched.join(" + ");
-                return {key, label: key, order: d3.mean(matched, index) + (matched.length > 1 ? 1e-6 : 0)};
+                return {key, label: key, order: d3.mean(matched, index) + 1e-6};
             };
             // A host's segment: the first (leftmost) of the segments whose host
             // group it is in, e.g. red for a host in both red and amber
@@ -2991,6 +3002,7 @@
                     collapseToggle.hidden = !fullData.nodes.some(n => n.aggregate);
                     // Kinds and lanes only when there is something to show
                     lanePatterns = (data.lanes || []).map(String).filter(Boolean);
+                    laneOther = data.lane_other === "separate" ? "separate" : "shared";
                     segments = (data.segments || []).map(String).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
                     // Short names from every host known, so they don't change
