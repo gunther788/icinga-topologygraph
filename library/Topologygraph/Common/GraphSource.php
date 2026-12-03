@@ -37,10 +37,11 @@ final class GraphSource
      * @param string|string[] $group Host group(s) to draw
      * @param string   $hostPath Icinga Web URL prefix for a host's detail page
      * @param callable $onServiceError Optional: called with the exception if services can't be fetched
+     * @param string   $servicesPath Optional: Icinga Web URL prefix for a host's services
      *
      * @return array ['nodes' => [...], 'links' => [...]]
      */
-    public static function fetch(callable $api, $group, $hostPath, ?callable $onServiceError = null)
+    public static function fetch(callable $api, $group, $hostPath, ?callable $onServiceError = null, $servicesPath = null)
     {
         $groups = array_values(array_unique(array_map('strval', (array) $group)));
         $groupHosts = $api('objects/hosts?' . self::HOST_ATTRS, self::inGroups($groups));
@@ -143,7 +144,7 @@ final class GraphSource
             $aggregates[$name] = Aggregation::summary($name, $config, $attrs, $groupMembers, $health[$name] ?? null);
         }
 
-        return GraphBuilder::build($selection, array_values($known), $services, $hostPath, $aggregates);
+        return GraphBuilder::build($selection, array_values($known), $services, $hostPath, $aggregates, $servicesPath);
     }
 
     /**

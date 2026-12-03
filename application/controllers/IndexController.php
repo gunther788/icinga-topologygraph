@@ -124,8 +124,11 @@ class IndexController extends Controller
 
         $ICINGAWEB_BASEURL = Icinga::app()->getRequest()->getBaseUrl() . '/';
         $ICINGAWEB_HOST_PATH = $ICINGAWEB_BASEURL . 'icingadb/host?name=';
+        // A host's services, for its dot in the graph
+        $ICINGAWEB_SERVICES_PATH = $ICINGAWEB_BASEURL . 'icingadb/services?host.name=';
         if ($ICINGAWEB_TYPE == 'icingaweb2') {
             $ICINGAWEB_HOST_PATH = $ICINGAWEB_BASEURL . 'monitoring/host/show?host=';
+            $ICINGAWEB_SERVICES_PATH = $ICINGAWEB_BASEURL . 'monitoring/list/services?host=';
         }
 
         if (!$ICINGA_API_ENDPOINT || !$ICINGA_API_USER || !$ICINGA_API_PASSWORD) {
@@ -176,17 +179,18 @@ class IndexController extends Controller
             });
         };
 
-        $graph = function (array $groups) use ($cache, $cacheBase, $refresh, $api, $ICINGAWEB_HOST_PATH) {
+        $graph = function (array $groups) use ($cache, $cacheBase, $refresh, $api, $ICINGAWEB_HOST_PATH, $ICINGAWEB_SERVICES_PATH) {
             sort($groups, SORT_STRING);
-            $key = json_encode(array_merge($cacheBase, [$groups, $ICINGAWEB_HOST_PATH]));
-            return $cache->remember($key, intdiv($refresh, 2), function () use ($api, $groups, $ICINGAWEB_HOST_PATH) {
+            $key = json_encode(array_merge($cacheBase, [$groups, $ICINGAWEB_HOST_PATH, $ICINGAWEB_SERVICES_PATH]));
+            return $cache->remember($key, intdiv($refresh, 2), function () use ($api, $groups, $ICINGAWEB_HOST_PATH, $ICINGAWEB_SERVICES_PATH) {
                 return GraphSource::fetch(
                     $api,
                     $groups,
                     $ICINGAWEB_HOST_PATH,
                     function (\Exception $e) {
                         Logger::warning('topologygraph: could not fetch services: %s', $e->getMessage());
-                    }
+                    },
+                    $ICINGAWEB_SERVICES_PATH
                 );
             });
         };

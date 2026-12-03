@@ -186,6 +186,10 @@ check('build: host in downtime', [$byName['fw-1']['acknowledged'], $byName['fw-1
 check('build: service summary attached', $byName['probe-a']['services']['worst_unhandled'], 'critical');
 check('build: host without services gets an empty summary', $byName['db-1']['services']['total'], 0);
 check('build: link to the host page is URL-encoded', $byName['probe-a']['link'], '/icingaweb2/icingadb/host?name=probe-a');
+check('build: no services link unless a path is given', $byName['probe-a']['services_link'], null);
+check('build: services link, URL-encoded', GraphBuilder::build(
+    ['names' => ['web 1'], 'members' => [], 'links' => []], [], [], '/h?name=', null, '/icingadb/services?host.name='
+)['nodes'][0]['services_link'], '/icingadb/services?host.name=web%201');
 check('build: links passed through', $graph['links'], $selection['links']);
 check('build: host groups passed through', [$byName['probe-b']['groups'], $byName['db-1']['groups']], [['synthetic', 'other'], []]);
 
