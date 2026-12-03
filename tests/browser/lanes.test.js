@@ -31,10 +31,10 @@ test('hosts are drawn in lanes by host group, with the same columns in every lan
     const {page, errors, close} = await open({data: fixture('lanes'), viewport: {width: 1600, height: 700}});
     try {
         const v = await view(page);
-        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc2', 'other'], 'configured order, then the rest');
+        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc1 + dc2', 'dc2'], 'configured order, the shared lane between');
         assert.equal(laneOf(v, 'fca-nightly.alfadmz1.test.swsnet.ch'), 'dc1');
         assert.equal(laneOf(v, 'dc2_worker_alfa2'), 'dc2');
-        assert.equal(laneOf(v, 'fca_nightly'), 'other', 'in neither group');
+        assert.equal(laneOf(v, 'fca_nightly'), 'dc1 + dc2', 'in neither group: in the shared lane');
         const x = name => v.hosts[name].x;
         assert.equal(x('fca-nightly.alfadmz1.test.swsnet.ch'), x('fca-nightly.alfadmz2.test.swsnet.ch'), 'endpoints share a column');
         assert.equal(x('dc1_worker_alfa1'), x('dc2_worker_alfa2'), 'workers share a column');
@@ -45,19 +45,26 @@ test('hosts are drawn in lanes by host group, with the same columns in every lan
     }
 });
 
-test('a host in several lane groups gets a lane between theirs', async () => {
+test('hosts in several lane groups and hosts in none share a lane between them, unless set apart', async () => {
     const data = fixture('lanes');
     data.nodes.push({name: 'shared-lb', label: 'shared-lb', state: 0, last_check: 1, member: true, link: '#shared-lb',
         kind: 'endpoint', groups: ['dc2', 'dc1', 'amber']});
     data.links.push({source: 'fca_nightly', target: 'shared-lb'});
-    const {page, errors, close} = await open({data, viewport: {width: 1600, height: 800}});
+    const shared = await open({data, viewport: {width: 1600, height: 800}});
+    const separate = await open({data: Object.assign({}, data, {lane_other: 'separate'}), viewport: {width: 1600, height: 800}});
     try {
-        const v = await view(page);
-        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc1 + dc2', 'dc2', 'other']);
+        let v = await view(shared.page);
+        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc1 + dc2', 'dc2'], 'by default');
+        assert.equal(laneOf(v, 'shared-lb'), 'dc1 + dc2', 'in both groups');
+        assert.equal(laneOf(v, 'fca_nightly'), 'dc1 + dc2', 'in neither');
+        v = await view(separate.page);
+        assert.deepEqual(v.lanes.map(l => l.label), ['dc1', 'dc1 + dc2', 'dc2', 'other'], 'with lane_other = separate');
         assert.equal(laneOf(v, 'shared-lb'), 'dc1 + dc2');
-        assert.deepEqual(errors, []);
+        assert.equal(laneOf(v, 'fca_nightly'), 'other');
+        assert.deepEqual(shared.errors.concat(separate.errors), []);
     } finally {
-        await close();
+        await shared.close();
+        await separate.close();
     }
 });
 
