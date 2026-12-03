@@ -157,8 +157,8 @@
             }
         });
         // Hosts of one kind (vars.kind) line up: a host moves right into the
-        // level most hosts of its kind are in (the right one of equals), if
-        // that stays left of all its parents; never left. E.g. a
+        // rightmost level its kind is in, as far as that stays left of all its
+        // parents; never left. E.g. a
         // project nothing depends on joins the other projects instead of
         // sitting with the endpoints. Kinds line up per segment, so amber
         // projects and green projects keep to their own sides.
@@ -172,21 +172,13 @@
                 if (!counts.has(kind)) counts.set(kind, new Map());
                 counts.get(kind).set(value, (counts.get(kind).get(value) || 0) + 1);
             });
-            // The level most hosts of each kind are in (the right one of equals)
-            const usual = new Map();
-            counts.forEach((byLevel, kind) => {
-                let best = null;
-                byLevel.forEach((count, value) => {
-                    if (!best || count > best.count || (count === best.count && value > best.value)) best = {value, count};
-                });
-                usual.set(kind, best.value);
-            });
             nodes.forEach(n => {
                 const kind = kindOf.get(n.name);
                 if (!kind) return;
-                const target = usual.get(kind);
                 const limit = Math.min(Infinity, ...parents.get(n.name).map(p => level.get(p))) - 1;
-                if (target > level.get(n.name) && target <= limit) level.set(n.name, target);
+                // The rightmost level of its kind that stays left of its parents
+                const target = Math.max(-Infinity, ...[...counts.get(kind).keys()].filter(value => value <= limit));
+                if (target > level.get(n.name)) level.set(n.name, target);
             });
             return level;
         };
@@ -365,12 +357,16 @@
      * one arrow from each parent into the box and one from the box to each
      * child. Returns arrays of names, each sorted.
      */
-    function siblingGroups(names, parentsOf, childrenOf, withoutParents = false) {
+    function siblingGroups(names, parentsOf, childrenOf, withoutParents = false, columnOf = null) {
         const byKey = new Map();
         names.forEach(name => {
             const parents = parentsOf.get(name) || [];
             if (!parents.length && !withoutParents) return;
-            const key = parents.slice().sort().join("\0") + "\u0001" + (childrenOf.get(name) || []).slice().sort().join("\0");
+            // Only hosts in the same column: the same parents and children
+            // don't always mean the same level (segments, kinds), and a box
+            // can't span columns
+            const key = (columnOf ? columnOf.get(name) : "") + "\u0002"
+                + parents.slice().sort().join("\0") + "\u0001" + (childrenOf.get(name) || []).slice().sort().join("\0");
             if (!byKey.has(key)) byKey.set(key, []);
             byKey.get(key).push(name);
         });
@@ -461,8 +457,10 @@
         const siblingOf = new Map();
         // (hosts without parents in a level further left too; those in the
         // rightmost column are grouped below)
+        const columnOf = new Map();
+        columns.forEach((names, col) => names.forEach(name => columnOf.set(name, col)));
         siblingGroups(nodes.map(n => n.name).filter(name => !alternative.has(name) && !rightmost.has(name)),
-            groupParentsOf, groupChildrenOf, true).forEach(names => {
+            groupParentsOf, groupChildrenOf, true, columnOf).forEach(names => {
             const group = {names, children: childrenOf.get(names[0]).slice()};
             names.forEach(name => siblingOf.set(name, group));
         });

@@ -351,3 +351,40 @@ test('a graph with hosts of only one segment is tinted too', async () => {
         await close();
     }
 });
+
+test('hosts without parents stay in their segment, and the tints do not overlap', async () => {
+    // As on the xray1 page: a green cluster with five projects (two over
+    // green endpoints), two hubble endpoints without parents or children
+    // (one amber, one green), and amber masters on the left
+    const n = (name, kind, segment) => ({name, label: name, state: 0, last_check: 1, member: true, link: '#' + name, kind, groups: [segment, 'dc1']});
+    const L = (source, target) => ({source, target});
+    const data = {
+        nodes: [n('xray1', 'cluster', 'green'),
+            ...['cookiedump-lab', 'infra-elastic', 'operators', 'infra-monitoring', 'infrastructure'].map(p => n(p, 'project', 'green')),
+            n('alertmanager', 'endpoint', 'green'), n('traefik', 'endpoint', 'green'),
+            n('hubble.xray1', 'endpoint', 'green'), n('hubble.xraydmz1', 'endpoint', 'amber'),
+            n('masters', 'masters', 'amber'), n('master1', 'master', 'amber'), n('master2', 'master', 'amber')],
+        links: [...['cookiedump-lab', 'infra-elastic', 'operators', 'infra-monitoring', 'infrastructure'].map(p => L('xray1', p)),
+            L('infra-monitoring', 'alertmanager'), L('infrastructure', 'traefik'),
+            L('master1', 'masters'), L('master2', 'masters')],
+        lanes: ['dc1', 'dc2'],
+        segments: ['red', 'amber', 'green', 'blue']
+    };
+    const {page, errors, close} = await open({data, viewport: {width: 1400, height: 700}});
+    try {
+        const v = await view(page);
+        assert.equal(v.dividers.length, 1);
+        const divider = v.dividers[0];
+        assert.ok(v.hosts['hubble.xraydmz1'].x < divider, 'the amber hubble left of the divider');
+        assert.ok(v.hosts['hubble.xray1'].left > divider, 'the green hubble right of it');
+        const projects = ['cookiedump-lab', 'infra-elastic', 'operators', 'infra-monitoring', 'infrastructure'];
+        assert.equal(new Set(projects.map(p => v.hosts[p].x)).size, 1, 'all five projects in one column');
+        const t = await tints(page);
+        const amber = t.filter(x => x.segment === 'amber'), green = t.filter(x => x.segment === 'green');
+        assert.ok(amber.length && green.length);
+        assert.ok(Math.max(...amber.map(x => x.x1)) <= Math.min(...green.map(x => x.x0)) + 0.5, 'amber and green tints do not overlap');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
