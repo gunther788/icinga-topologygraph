@@ -1380,26 +1380,24 @@
             // (layout=elk|hybrid from older bookmarks is dropped: there is one layout)
         };
     };
+    // Write the state into URL parameters, always in the same order: hosts,
+    // host groups, then options (other parameters are kept)
+    const stateParams = (params, state) => {
+        ["host", "hostgroup", "services", "members", "kind", "names", "lanes", "segments", "layout"]
+            .forEach(name => params.delete(name));
+        (state.hosts || []).forEach(name => params.append("host", name));
+        (state.hostgroups || []).forEach(name => params.append("hostgroup", name));
+        if (state.notifiedOnly) params.append("services", "notified");
+        if (state.collapsed) params.append("members", "collapsed");
+        if (state.showKinds) params.append("kind", "show");
+        if (state.shortNames === false) params.append("names", "full");
+        if (state.lanes === false) params.append("lanes", "off");
+        if (state.segments === false) params.append("segments", "off");
+        return params;
+    };
     const writeUrlState = (state, container) => {
         const url = new URL(window.location.href);
-        // Always written in the same order: hosts, host groups, then options
-        url.searchParams.delete("host");
-        url.searchParams.delete("hostgroup");
-        url.searchParams.delete("services");
-        url.searchParams.delete("members");
-        url.searchParams.delete("kind");
-        url.searchParams.delete("names");
-        url.searchParams.delete("lanes");
-        url.searchParams.delete("segments");
-        url.searchParams.delete("layout");
-        state.hosts.forEach(name => url.searchParams.append("host", name));
-        (state.hostgroups || []).forEach(name => url.searchParams.append("hostgroup", name));
-        if (state.notifiedOnly) url.searchParams.append("services", "notified");
-        if (state.collapsed) url.searchParams.append("members", "collapsed");
-        if (state.showKinds) url.searchParams.append("kind", "show");
-        if (state.shortNames === false) url.searchParams.append("names", "full");
-        if (state.lanes === false) url.searchParams.append("lanes", "off");
-        if (state.segments === false) url.searchParams.append("segments", "off");
+        stateParams(url.searchParams, state);
         if (url.href !== window.location.href) {
             // Replace rather than push: Icinga keeps its own history entries,
             // and its state object is kept as it is
@@ -1789,8 +1787,12 @@
             let laneOther = "shared"; // hosts in none of them: with those in several ("shared") or "separate"
             let segments = []; // host group patterns that make segments, left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
-            const updateUrl = () => writeUrlState({hosts: selected, hostgroups: selectedGroups, notifiedOnly, collapsed, showKinds, shortNames: shortOn,
-                lanes: lanesOn, segments: segmentsOn}, container);
+            const viewOptions = () => ({notifiedOnly, collapsed, showKinds, shortNames: shortOn, lanes: lanesOn, segments: segmentsOn});
+            const updateUrl = () => {
+                writeUrlState(Object.assign({hosts: selected, hostgroups: selectedGroups}, viewOptions()), container);
+                // The host group links carry the same options
+                renderLinks();
+            };
             // The service summary to show: all services, or only those with
             // notifications enabled (falls back if the server doesn't send it)
             const serviceSummary = d => notifiedOnly && d.services_notified !== undefined ? d.services_notified : d.services;
@@ -2665,6 +2667,42 @@
             });
             collapseToggle.append(collapseBox, " Collapse members");
 
+            // The host groups to link: names from the settings, and patterns
+            // (* and ?) matched against the host groups the page offers
+            let linkPatterns = [];
+            const linkGroups = () => {
+                const seen = new Set();
+                const result = [];
+                linkPatterns.forEach(pattern => {
+                    const matches = /[*?]/.test(pattern)
+                        ? offeredGroups.filter(g => globRegex(pattern).test(g.name))
+                        : [offeredGroups.find(g => g.name === pattern) || {name: pattern, label: pattern}];
+                    matches.forEach(g => {
+                        if (!seen.has(g.name)) {
+                            seen.add(g.name);
+                            result.push(g);
+                        }
+                    });
+                });
+                return result;
+            };
+            function renderLinks() {
+                const groups = linkGroups();
+                linkBox.hidden = !groups.length;
+                linkHead.textContent = "Quick links " + (linksFolded ? "\u25b8" : "\u25be");
+                linkHead.title = linksFolded ? "Show the quick links" : "Hide the quick links";
+                linkList.hidden = linksFolded;
+                linkList.replaceChildren(...groups.map(g => {
+                    const a = document.createElement("a");
+                    const query = stateParams(new URLSearchParams(), Object.assign({hostgroups: [g.name]}, viewOptions())).toString();
+                    a.href = window.location.pathname + (query ? "?" + query : "");
+                    a.textContent = g.label;
+                    a.title = g.name;
+                    a.classList.toggle("topologygraph-links-current", graphedGroups.length === 1 && graphedGroups[0] === g.name);
+                    return a;
+                }));
+            }
+
             // Option: drop the domain suffixes that several names share
             const shortToggle = document.createElement("label");
             shortToggle.className = "topologygraph-toggle topologygraph-short";
@@ -2724,6 +2762,30 @@
             controls.append(notifiedToggle, collapseToggle, shortToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
                 groupButton, pickerButton);
             viewport.append(panel, groupPanel);
+
+            // Quick links to the host groups listed in the settings, top left: each
+            // opens the graph of that host group with the options ticked here
+            // (no host or host group selection). Folded away with its heading,
+            // remembered per browser.
+            const linkBox = document.createElement("div");
+            linkBox.className = "topologygraph-links";
+            linkBox.hidden = true;
+            const linkHead = document.createElement("button");
+            linkHead.type = "button";
+            linkHead.className = "topologygraph-links-head";
+            const linkList = document.createElement("div");
+            linkList.className = "topologygraph-links-list";
+            linkBox.append(linkHead, linkList);
+            viewport.append(linkBox);
+            const FOLDED_KEY = "topologygraph.linksFolded";
+            let linksFolded = false;
+            try { linksFolded = window.localStorage.getItem(FOLDED_KEY) === "1"; } catch (e) { /* no storage */ }
+            linkHead.addEventListener("click", event => {
+                event.preventDefault();
+                linksFolded = !linksFolded;
+                try { window.localStorage.setItem(FOLDED_KEY, linksFolded ? "1" : "0"); } catch (e) { /* no storage */ }
+                renderLinks();
+            });
 
             const isFullscreen = () =>
                 (document.fullscreenElement || document.webkitFullscreenElement) === viewport;
@@ -3013,6 +3075,7 @@
                     segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;
                     updateLaneToggle();
                     withinLegend.textContent = graphedGroups.length > 1 ? "in groups" : "in group";
+                    linkPatterns = (data.hostgroup_links || []).map(String).filter(Boolean);
                     updateGroupPicker();
                     updatePicker();
                     const visible = visibleData();
