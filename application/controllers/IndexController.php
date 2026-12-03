@@ -64,6 +64,9 @@ class IndexController extends Controller
         // Hosts in none of the lane groups: in the shared lane with those in
         // several of them, or in a lane of their own
         $graph['lane_other'] = $source['laneOther'];
+        // Host groups to link to, top left (names, or patterns matched against
+        // the offered host groups on the page)
+        $graph['hostgroup_links'] = $source['links'];
         $this->_helper->json($graph);
     }
 
@@ -143,6 +146,7 @@ class IndexController extends Controller
         $lanes = $list($config->get('graph', 'lanes', 'dc1, dc2'));
         $segments = $list($config->get('graph', 'segments', 'red, amber, green, blue'));
         $laneOther = $config->get('graph', 'lane_other', 'shared') === 'separate' ? 'separate' : 'shared';
+        $links = $list($config->get('graph', 'links', ''));
 
         // Everyone looking at the graph gets the same data (one API user), so
         // share it for half the refresh interval: several open pages then cause
@@ -187,7 +191,7 @@ class IndexController extends Controller
             });
         };
 
-        return compact('api', 'default', 'refresh', 'offered', 'choose', 'graph', 'lanes', 'segments', 'laneOther');
+        return compact('api', 'default', 'refresh', 'offered', 'choose', 'graph', 'lanes', 'segments', 'laneOther', 'links');
     }
 
     private function apiCallable(IcingaApi $api)

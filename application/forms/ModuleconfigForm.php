@@ -90,6 +90,14 @@ class ModuleconfigForm extends ConfigForm
             'required' => false,
         ]);
 
+        $this->addElement('text', 'graph_links', [
+            'label' => 'Host group links',
+            'description' => 'Host groups to link to in a box at the top left of the graph, comma-separated; * matches'
+                . ' any characters (among the offered host groups). Each link keeps the options ticked on the page.'
+                . ' They need to be offered (see above) to be graphed',
+            'required' => false,
+        ]);
+
         $this->addElement('select', 'graph_lane_other', [
             'label' => 'Hosts in no lane',
             'description' => 'Hosts in none of the lane groups: in one lane with the hosts in several of them, between'

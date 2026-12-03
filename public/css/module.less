@@ -89,6 +89,71 @@
   }
 }
 
+// Links to host groups, top left
+.topologygraph-links {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  max-width: 22em;
+  max-height: 60%;
+  font-size: 12px;
+  background: inherit;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.topologygraph-links-head {
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: inherit;
+  text-align: left;
+  background: rgba(128, 128, 128, 0.2);
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(128, 128, 128, 0.35);
+  }
+}
+
+.topologygraph-links-list {
+  display: flex;
+  flex-direction: column;
+  padding: 3px 0;
+  overflow-y: auto;
+
+  &[hidden] {
+    display: none;
+  }
+
+  a {
+    padding: 1px 8px;
+    overflow: hidden;
+    color: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .topologygraph-links-current {
+    font-weight: bold;
+  }
+}
+
 // Checklist of hosts for showing a subset
 .topologygraph-picker {
   position: absolute;
