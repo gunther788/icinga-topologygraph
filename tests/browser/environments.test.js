@@ -35,7 +35,7 @@ test('the graph splits top to bottom by environment, with the same columns in ea
         assert.equal(envOf(v, 'core-router'), 'other', 'in no environment group');
         assert.equal(v.hosts['fca_nightly.prod'].x, v.hosts['fca_nightly.stag'].x, 'the same columns in each');
         assert.equal(v.lanes, 6, 'each with its own lanes');
-        assert.equal(v.dividers, 2, 'and its own divider between amber and green');
+        assert.equal(v.dividers, 3, 'and the divider between amber and green in each, "other" included');
         // Dependencies between environments: arrows from both workers up to the router
         const toRouter = v.arrows.filter(e => e.parents.includes('core-router'));
         assert.equal(toRouter.length, 2);
@@ -88,6 +88,41 @@ test('quick links keep the environments option', async () => {
     const {page, close} = await open({data, viewport: {width: 1600, height: 900}, query: '?envs=on'});
     try {
         assert.equal(await page.$eval('.topologygraph-links-list a', a => a.getAttribute('href')), PAGE + '?hostgroup=xray1&envs=on');
+    } finally {
+        await close();
+    }
+});
+
+test('the segments line up across environments, and fill each band end to end', async () => {
+    const data = fixture('environments');
+    // Shorter names in stag, so its own hosts alone would put the divider elsewhere
+    data.nodes.filter(n => n.name.includes('.stag') && /endpoint/.test(n.kind || '')).forEach(n => { n.label = n.label.slice(0, 18); });
+    const {page, errors, close} = await open({data, viewport: {width: 1600, height: 900}, query: '?envs=on'});
+    try {
+        const r = await page.evaluate(() => {
+            const svg = document.querySelector('.topologygraph-viewport svg');
+            const envs = [...svg.querySelectorAll('rect.topologygraph-environment')]
+                .map(e => ({x0: +e.getAttribute('x'), x1: +e.getAttribute('x') + +e.getAttribute('width')}));
+            return {
+                envs,
+                dividers: [...svg.querySelectorAll('line.topologygraph-divider')].map(l => +l.getAttribute('x1')),
+                tints: [...svg.querySelectorAll('rect.topologygraph-segment-tint')].map(t => ({
+                    segment: t.getAttribute('data-segment'), x0: +t.getAttribute('x'), x1: +t.getAttribute('x') + +t.getAttribute('width'),
+                    y: +t.getAttribute('y')
+                }))
+            };
+        });
+        assert.equal(r.dividers.length, 3, 'a divider in each of prod, stag and other');
+        assert.equal(new Set(r.dividers).size, 1, 'all at the same place');
+        const left = Math.min(...r.tints.map(t => t.x0)), right = Math.max(...r.tints.map(t => t.x1));
+        assert.ok(r.tints.filter(t => t.segment === 'amber').every(t => t.x0 === left && Math.abs(t.x1 - r.dividers[0]) < 0.5),
+            'amber from the left end to the divider, everywhere');
+        assert.ok(r.tints.filter(t => t.segment === 'green').every(t => t.x1 === right && Math.abs(t.x0 - r.dividers[0]) < 0.5),
+            'green from the divider to the right end, everywhere');
+        assert.ok(left <= r.envs[0].x0 + 5 && right >= r.envs[0].x1 - 5, 'the ends of the bands');
+        // prod and stag: 3 lanes each; other: one band; amber and green in each
+        assert.equal(r.tints.length, (3 + 3 + 1) * 2, 'both segments in every band, also in "other" with only a green host');
+        assert.deepEqual(errors, []);
     } finally {
         await close();
     }
