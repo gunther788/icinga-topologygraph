@@ -1036,7 +1036,9 @@
     function computeStandardLayout(nodes, links, avail, options = {}) {
         const names = new Set(nodes.map(n => n.name));
         const validLinks = links.filter(l => names.has(l.source) && names.has(l.target) && l.source !== l.target);
-        const levels = assignLevels(nodes, validLinks, options.rankOf);
+        // (options.shared: levels and column widths worked out for a larger
+        // graph, e.g. all environments, so they all have the same columns)
+        const levels = options.shared ? options.shared.levels : assignLevels(nodes, validLinks, options.rankOf);
 
         const laneByKey = new Map();
         if (options.laneOf) {
@@ -1050,10 +1052,12 @@
 
         let geo;
         if (lanes.length < 2) {
-            geo = computeLayout(nodes, validLinks, avail, levels);
+            geo = computeLayout(nodes, validLinks, avail, options.shared
+                ? Object.assign({}, levels, {columnWidths: options.shared.columnWidths, fixed: true, allLinks: options.shared.links})
+                : levels);
             geo.lanes = [];
         } else {
-            geo = stackLanes(nodes, validLinks, avail, levels, lanes);
+            geo = stackLanes(nodes, validLinks, avail, levels, lanes, options.shared);
         }
 
         // Dividers between neighbouring segments that are kept apart, or why not
@@ -1106,41 +1110,18 @@
         return geo;
     }
 
-    /** Lay out each lane on its own with the same columns, and stack them */
-    function stackLanes(nodes, links, avail, levels, lanes) {
-        const labelWidth = measureLabels(nodes);
-        // Every left level as wide as its widest name in any lane
-        const columnWidths = [];
-        nodes.forEach(n => {
-            const col = levels.highest - levels.level.get(n.name);
-            if (col >= 1) columnWidths[col] = Math.max(columnWidths[col] || 0, labelWidth.get(n.name));
-        });
-        const coords = new Map(), boxes = [], edges = [], bands = [];
-        const laneOf = new Map();
-        let offset = 0, width = 0;
-        lanes.forEach(lane => {
-            const inLane = new Set(lane.nodes.map(n => n.name));
-            lane.nodes.forEach(n => laneOf.set(n.name, lane.key));
-            const area = avail && avail.width > 0 && avail.height > 0
-                ? {width: avail.width, height: avail.height * lane.nodes.length / nodes.length} : null;
-            const g = computeLayout(lane.nodes, links.filter(l => inLane.has(l.source) && inLane.has(l.target)), area,
-                {level: levels.level, highest: levels.highest, columnWidths, fixed: true, allLinks: links});
-            const dy = offset + LANE_HEAD - g.top;
-            const shift = p => ({x: p.x, y: p.y + dy});
-            g.coords.forEach((p, name) => coords.set(name, shift(p)));
-            g.boxes.forEach(box => boxes.push(Object.assign({}, box, {y0: box.y0 + dy, y1: box.y1 + dy})));
-            g.edges.forEach(e => edges.push(Object.assign({}, e, {source: shift(e.source), target: shift(e.target)})));
-            bands.push({label: lane.label, y0: offset, y1: offset + LANE_HEAD + g.height});
-            width = Math.max(width, g.width);
-            offset += LANE_HEAD + g.height + LANE_GAP;
-        });
-
-        // Arrows between lanes, like those within: from a parent's label or
-        // its box, to a child's dot or its sibling box, one per pair of boxes
+    /**
+     * Arrows between parts of a drawing laid out on their own (lanes,
+     * environments), like those within: from a parent's label or its box, to a
+     * child's dot or its sibling box, one per pair of boxes. partOf maps each
+     * host to its part; only links between different parts are drawn.
+     */
+    function crossEdges(links, coords, boxes, labelWidth, partOf) {
         const boxOf = new Map();
         boxes.forEach(box => box.names.forEach(name => boxOf.set(name, box)));
         const between = new Map();
-        links.filter(l => laneOf.get(l.source) !== laneOf.get(l.target)).forEach(l => {
+        links.filter(l => partOf.get(l.source) !== partOf.get(l.target)).forEach(l => {
+            if (!coords.has(l.source) || !coords.has(l.target)) return;
             const from = boxOf.get(l.source) || l.source;
             const to = boxOf.has(l.target) && boxOf.get(l.target).sibling ? boxOf.get(l.target) : l.target;
             if (!between.has(from)) between.set(from, new Map());
@@ -1162,7 +1143,124 @@
             mergeRedundancy(edge, l);
             between.get(from).set(to, edge);
         });
+        const edges = [];
         between.forEach(targets => targets.forEach(edge => edges.push(edge)));
+        return edges;
+    }
+
+    // Environments: one band each, top to bottom, with room for its name
+    const ENV_HEAD = 20, ENV_GAP = 18;
+
+    /**
+     * The graph split by environment (options.envOf(node): {key, label,
+     * order}): each environment is laid out on its own, as the whole graph
+     * would be (computeStandardLayout: its own columns, lanes and segments),
+     * and the environments are stacked top to bottom. Dependencies between
+     * environments are drawn as arrows between them.
+     *
+     * Returns computeStandardLayout's shape, plus environments: [{label, y0,
+     * y1, top, lanes, dividers, segmentExtents}] (top: where its drawing
+     * starts, below its name).
+     */
+    function computeEnvironments(nodes, links, avail, options) {
+        const byKey = new Map();
+        nodes.forEach(n => {
+            const env = options.envOf(n);
+            if (!byKey.has(env.key)) byKey.set(env.key, Object.assign({nodes: []}, env));
+            byKey.get(env.key).nodes.push(n);
+        });
+        const envs = [...byKey.values()].sort((a, b) => d3.ascending(a.order, b.order) || d3.ascending(a.key, b.key));
+        if (envs.length < 2) return computeStandardLayout(nodes, links, avail, options);
+
+        const labelWidth = measureLabels(nodes);
+        // The same columns in every environment: levels (with segments) and
+        // column widths of the whole graph, so arrows between environments
+        // still point right
+        const names = new Set(nodes.map(n => n.name));
+        const valid = links.filter(l => names.has(l.source) && names.has(l.target) && l.source !== l.target);
+        const levels = assignLevels(nodes, valid, options.rankOf);
+        const shared = {levels, columnWidths: columnWidthsOf(nodes, levels, labelWidth), links: valid};
+        const envOptions = Object.assign({}, options, {shared});
+        const envOfName = new Map();
+        const coords = new Map(), boxes = [], edges = [], areas = [];
+        let problems = [];
+        let offset = 0, width = 0;
+        envs.forEach(env => {
+            const inEnv = new Set(env.nodes.map(n => n.name));
+            env.nodes.forEach(n => envOfName.set(n.name, env.key));
+            const area = avail && avail.width > 0 && avail.height > 0
+                ? {width: avail.width, height: avail.height * env.nodes.length / nodes.length} : null;
+            const g = computeStandardLayout(env.nodes, valid.filter(l => inEnv.has(l.source) && inEnv.has(l.target)), area, envOptions);
+            const dy = offset + ENV_HEAD - g.top;
+            const shift = p => ({x: p.x, y: p.y + dy});
+            g.coords.forEach((p, name) => coords.set(name, shift(p)));
+            g.boxes.forEach(box => boxes.push(Object.assign({}, box, {y0: box.y0 + dy, y1: box.y1 + dy})));
+            g.edges.forEach(e => edges.push(Object.assign({}, e, {source: shift(e.source), target: shift(e.target)})));
+            areas.push({
+                label: env.label,
+                y0: offset,
+                top: offset + ENV_HEAD,
+                y1: offset + ENV_HEAD + g.height,
+                lanes: (g.lanes || []).map(b => Object.assign({}, b, {y0: b.y0 + dy, y1: b.y1 + dy})),
+                dividers: g.dividers || [],
+                segmentExtents: g.segmentExtents || {}
+            });
+            problems = problems.concat(g.dividerProblems || []);
+            width = Math.max(width, g.width);
+            offset += ENV_HEAD + g.height + ENV_GAP;
+        });
+        crossEdges(links, coords, boxes, labelWidth, envOfName).forEach(edge => edges.push(edge));
+
+        return {
+            coords, boxes, edges, width, height: offset - ENV_GAP, top: 0,
+            lanes: [], dividers: [], segmentExtents: {}, environments: areas,
+            // (conflicts once, for the whole graph)
+            segmentConflicts: (levels.conflicts || []).map(c => Object.assign({}, c, {
+                childSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.child))],
+                parentSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.parent))]
+            })),
+            dividerProblems: problems
+        };
+    }
+
+    /** The width of each left level (column 1 and up): its widest name */
+    function columnWidthsOf(nodes, levels, labelWidth) {
+        const widths = [];
+        nodes.forEach(n => {
+            const col = levels.highest - levels.level.get(n.name);
+            if (col >= 1) widths[col] = Math.max(widths[col] || 0, labelWidth.get(n.name));
+        });
+        return widths;
+    }
+
+    /** Lay out each lane on its own with the same columns, and stack them */
+    function stackLanes(nodes, links, avail, levels, lanes, shared = null) {
+        const labelWidth = measureLabels(nodes);
+        // Every left level as wide as its widest name in any lane (or in the
+        // larger graph this is part of)
+        const columnWidths = shared ? shared.columnWidths : columnWidthsOf(nodes, levels, labelWidth);
+        const allLinks = shared ? shared.links : links;
+        const coords = new Map(), boxes = [], edges = [], bands = [];
+        const laneOf = new Map();
+        let offset = 0, width = 0;
+        lanes.forEach(lane => {
+            const inLane = new Set(lane.nodes.map(n => n.name));
+            lane.nodes.forEach(n => laneOf.set(n.name, lane.key));
+            const area = avail && avail.width > 0 && avail.height > 0
+                ? {width: avail.width, height: avail.height * lane.nodes.length / nodes.length} : null;
+            const g = computeLayout(lane.nodes, links.filter(l => inLane.has(l.source) && inLane.has(l.target)), area,
+                {level: levels.level, highest: levels.highest, columnWidths, fixed: true, allLinks});
+            const dy = offset + LANE_HEAD - g.top;
+            const shift = p => ({x: p.x, y: p.y + dy});
+            g.coords.forEach((p, name) => coords.set(name, shift(p)));
+            g.boxes.forEach(box => boxes.push(Object.assign({}, box, {y0: box.y0 + dy, y1: box.y1 + dy})));
+            g.edges.forEach(e => edges.push(Object.assign({}, e, {source: shift(e.source), target: shift(e.target)})));
+            bands.push({label: lane.label, y0: offset, y1: offset + LANE_HEAD + g.height});
+            width = Math.max(width, g.width);
+            offset += LANE_HEAD + g.height + LANE_GAP;
+        });
+
+        crossEdges(links, coords, boxes, labelWidth, laneOf).forEach(edge => edges.push(edge));
 
         return {coords, boxes, edges, width, height: offset - LANE_GAP, top: 0, lanes: bands};
     }
@@ -1387,13 +1485,14 @@
             shortNames: params.get("names") !== "full",
             lanes: params.get("lanes") !== "off",
             segments: params.get("segments") !== "off",
+            environments: params.get("envs") === "on",
             // (layout=elk|hybrid from older bookmarks is dropped: there is one layout)
         };
     };
     // Write the state into URL parameters, always in the same order: hosts,
     // host groups, then options (other parameters are kept)
     const stateParams = (params, state) => {
-        ["host", "hostgroup", "services", "members", "kind", "names", "lanes", "segments", "layout"]
+        ["host", "hostgroup", "services", "members", "kind", "names", "lanes", "segments", "envs", "layout"]
             .forEach(name => params.delete(name));
         (state.hosts || []).forEach(name => params.append("host", name));
         (state.hostgroups || []).forEach(name => params.append("hostgroup", name));
@@ -1403,6 +1502,7 @@
         if (state.shortNames === false) params.append("names", "full");
         if (state.lanes === false) params.append("lanes", "off");
         if (state.segments === false) params.append("segments", "off");
+        if (state.environments) params.append("envs", "on");
         return params;
     };
     const writeUrlState = (state, container) => {
@@ -1793,11 +1893,14 @@
             let shortened = new Map(); // full name -> short name, for all hosts known
             let lanesOn = urlState.lanes; // lanes by host group (standard layout)
             let segmentsOn = urlState.segments; // segments side by side (standard layout)
+            let envsOn = urlState.environments; // split top to bottom by environment
+            let envPatterns = []; // host group patterns that make environments, top to bottom, from the settings
             let lanePatterns = []; // host group patterns that make lanes, from the settings
             let laneOther = "shared"; // hosts in none of them: with those in several ("shared") or "separate"
             let segments = []; // host group patterns that make segments, left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
-            const viewOptions = () => ({notifiedOnly, collapsed, showKinds, shortNames: shortOn, lanes: lanesOn, segments: segmentsOn});
+            const viewOptions = () => ({notifiedOnly, collapsed, showKinds, shortNames: shortOn, lanes: lanesOn, segments: segmentsOn,
+                environments: envsOn});
             const updateUrl = () => {
                 writeUrlState(Object.assign({hosts: selected, hostgroups: selectedGroups}, viewOptions()), container);
                 // The host group links carry the same options
@@ -1850,6 +1953,13 @@
             // group it is in, e.g. red for a host in both red and amber
             const rankOf = n => segments.findIndex(pattern => (n.groups || []).some(g => globRegex(pattern).test(g)));
             const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
+            // A host's environment: the first in the settings' order whose host
+            // group it is in; hosts in none share "other" at the bottom
+            const envOf = n => {
+                const index = envPatterns.findIndex(pattern => (n.groups || []).some(g => globRegex(pattern).test(g)));
+                return index < 0 ? {key: "\u0000other", label: "other", order: 1e9}
+                    : {key: envPatterns[index], label: envPatterns[index], order: index};
+            };
             const layoutRegions = () => ({
                 laneOf: lanesOn && lanePatterns.length ? laneOf : null,
                 rankOf: segmentsOn && segments.length ? rankOf : null,
@@ -1893,7 +2003,9 @@
                     return;
                 }
 
-                const standard = () => computeStandardLayout(nodes, links, area, layoutRegions());
+                const standard = () => envsOn && envPatterns.length
+                    ? computeEnvironments(nodes, links, area, Object.assign({envOf}, layoutRegions()))
+                    : computeStandardLayout(nodes, links, area, layoutRegions());
                 const current = () => token === drawToken && viewport.isConnected;
                 const laying = `Laying out ${nodes.length} host${nodes.length === 1 ? "" : "s"}\u2026`;
                 // The current drawing stays until the new layout is ready. Show
@@ -2033,85 +2145,120 @@
                 // A pastel tint per segment (red, amber, green, blue), between
                 // the dividers and within the lanes' outlines (or one band
                 // around the drawing without lanes), never on the page itself
-                let tintAt = () => null; // the tint under a point, for the name plates
-                // Each segment over its own hosts, reaching to a divider where
-                // there is one: a segment without a divider (only one shown,
-                // or no room for a straight one) is still tinted
-                const extents = geo.segmentExtents || {};
-                const columns = Object.keys(extents).map(name => {
-                    const before = (geo.dividers || []).find(d => d.right === name);
-                    const after = (geo.dividers || []).find(d => d.left === name);
-                    return {
-                        x0: Math.max(4, before ? before.x : extents[name].x0),
-                        x1: Math.min(geo.width - 4, after ? after.x : extents[name].x1),
-                        name
-                    };
-                }).filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()] && c.x1 > c.x0);
-                if (columns.length) {
-                    const bands = (geo.lanes || []).length
-                        ? geo.lanes.map(b => ({y0: b.y0 + 2, y1: b.y1 - 2}))
-                        : [{y0: geo.top + 2, y1: geo.top + geo.height - 2}];
-                    bands.forEach((band, i) => {
-                        const id = "topologygraph-band-" + (++bandClipCount) + "-" + i;
-                        regions.append("clipPath").attr("id", id).append("rect")
-                            .attr("x", 4).attr("y", band.y0)
-                            .attr("width", Math.max(0, geo.width - 8)).attr("height", Math.max(0, band.y1 - band.y0))
-                            .attr("rx", 10);
-                        const tints = regions.append("g").attr("clip-path", `url(#${id})`);
-                        columns.forEach(c => tints.append("rect")
-                            .attr("class", "topologygraph-segment-tint")
-                            .attr("data-segment", c.name)
-                            .attr("x", c.x0).attr("y", band.y0)
-                            .attr("width", Math.max(0, c.x1 - c.x0)).attr("height", Math.max(0, band.y1 - band.y0))
-                            .attr("fill", SEGMENT_TINTS[String(c.name).toLowerCase()])
-                            .attr("fill-opacity", TINT_OPACITY));
+                // An area is the whole drawing, or each environment: its own
+                // lanes, segments and dividers
+                const areas = geo.environments || [{
+                    lanes: geo.lanes || [], dividers: geo.dividers || [], segmentExtents: geo.segmentExtents || {},
+                    top: geo.top, y1: geo.top + geo.height
+                }];
+                const tinted = []; // [{bands, columns}], for tintAt
+                areas.forEach(area => {
+                    // Each segment over its own hosts, reaching to a divider
+                    // where there is one: a segment without a divider (only
+                    // one shown, or no room for a straight one) is still tinted
+                    const extents = area.segmentExtents;
+                    const columns = Object.keys(extents).map(name => {
+                        const before = area.dividers.find(d => d.right === name);
+                        const after = area.dividers.find(d => d.left === name);
+                        return {
+                            x0: Math.max(4, before ? before.x : extents[name].x0),
+                            x1: Math.min(geo.width - 4, after ? after.x : extents[name].x1),
+                            name
+                        };
+                    }).filter(c => SEGMENT_TINTS[String(c.name).toLowerCase()] && c.x1 > c.x0);
+                    const bands = area.lanes.length
+                        ? area.lanes.map(b => ({y0: b.y0 + 2, y1: b.y1 - 2}))
+                        : [{y0: area.top + 2, y1: area.y1 - 2}];
+                    if (columns.length) {
+                        tinted.push({bands, columns});
+                        bands.forEach((band, i) => {
+                            const id = "topologygraph-band-" + (++bandClipCount) + "-" + i;
+                            regions.append("clipPath").attr("id", id).append("rect")
+                                .attr("x", 4).attr("y", band.y0)
+                                .attr("width", Math.max(0, geo.width - 8)).attr("height", Math.max(0, band.y1 - band.y0))
+                                .attr("rx", 10);
+                            const tints = regions.append("g").attr("clip-path", `url(#${id})`);
+                            columns.forEach(c => tints.append("rect")
+                                .attr("class", "topologygraph-segment-tint")
+                                .attr("data-segment", c.name)
+                                .attr("x", c.x0).attr("y", band.y0)
+                                .attr("width", Math.max(0, c.x1 - c.x0)).attr("height", Math.max(0, band.y1 - band.y0))
+                                .attr("fill", SEGMENT_TINTS[String(c.name).toLowerCase()])
+                                .attr("fill-opacity", TINT_OPACITY));
+                        });
+                    }
+                    area.lanes.forEach(band => {
+                        regions.append("rect")
+                            .attr("class", "topologygraph-lane")
+                            .attr("x", 4)
+                            .attr("y", band.y0 + 2)
+                            .attr("width", Math.max(0, geo.width - 8))
+                            .attr("height", Math.max(0, band.y1 - band.y0 - 4))
+                            .attr("rx", 10)
+                            .attr("fill", "none")
+                            .attr("stroke", textColor)
+                            .attr("stroke-opacity", 0.35)
+                            .attr("stroke-dasharray", "3,4");
+                        regions.append("text")
+                            .attr("class", "topologygraph-lane-label")
+                            .attr("x", 14)
+                            .attr("y", band.y0 + 14)
+                            .attr("font-size", 11)
+                            .attr("fill", textColor)
+                            .attr("fill-opacity", 0.7)
+                            .text(band.label);
                     });
-                    tintAt = (x, y) => {
-                        if (!bands.some(b => y > b.y0 && y < b.y1)) return null;
+                    area.dividers.forEach(divider => {
+                        const y0 = area.top + 2, y1 = area.y1 - 2;
+                        regions.append("line")
+                            .attr("class", "topologygraph-divider")
+                            .attr("x1", divider.x).attr("x2", divider.x)
+                            .attr("y1", y0).attr("y2", y1)
+                            .attr("stroke", textColor)
+                            .attr("stroke-opacity", 0.4)
+                            .attr("stroke-dasharray", "6,4");
+                        [[divider.left, "end", -6], [divider.right, "start", 6]].forEach(([label, anchor, dx]) => regions.append("text")
+                            .attr("class", "topologygraph-divider-label")
+                            .attr("x", divider.x + dx)
+                            .attr("y", y0 + 10)
+                            .attr("text-anchor", anchor)
+                            .attr("font-size", 11)
+                            .attr("fill", textColor)
+                            .attr("fill-opacity", 0.7)
+                            .text(label));
+                    });
+                    // An environment: a solid outline and its name above it
+                    if (area.label !== undefined) {
+                        regions.append("rect")
+                            .attr("class", "topologygraph-environment")
+                            .attr("x", 0.5)
+                            .attr("y", area.y0 + 0.5)
+                            .attr("width", Math.max(0, geo.width - 1))
+                            .attr("height", Math.max(0, area.y1 - area.y0))
+                            .attr("rx", 12)
+                            .attr("fill", "none")
+                            .attr("stroke", textColor)
+                            .attr("stroke-opacity", 0.5);
+                        regions.append("text")
+                            .attr("class", "topologygraph-environment-label")
+                            .attr("x", 12)
+                            .attr("y", area.y0 + 15)
+                            .attr("font-size", 12)
+                            .attr("font-weight", "bold")
+                            .attr("fill", textColor)
+                            .attr("fill-opacity", 0.85)
+                            .text(area.label);
+                    }
+                });
+                // The tint under a point, for the name plates
+                const tintAt = (x, y) => {
+                    for (const {bands, columns} of tinted) {
+                        if (!bands.some(b => y > b.y0 && y < b.y1)) continue;
                         const column = columns.find(c => x > c.x0 && x < c.x1);
-                        return column ? SEGMENT_TINTS[String(column.name).toLowerCase()] : null;
-                    };
-                }
-                (geo.lanes || []).forEach(band => {
-                    regions.append("rect")
-                        .attr("class", "topologygraph-lane")
-                        .attr("x", 4)
-                        .attr("y", band.y0 + 2)
-                        .attr("width", Math.max(0, geo.width - 8))
-                        .attr("height", Math.max(0, band.y1 - band.y0 - 4))
-                        .attr("rx", 10)
-                        .attr("fill", "none")
-                        .attr("stroke", textColor)
-                        .attr("stroke-opacity", 0.35)
-                        .attr("stroke-dasharray", "3,4");
-                    regions.append("text")
-                        .attr("class", "topologygraph-lane-label")
-                        .attr("x", 14)
-                        .attr("y", band.y0 + 14)
-                        .attr("font-size", 11)
-                        .attr("fill", textColor)
-                        .attr("fill-opacity", 0.7)
-                        .text(band.label);
-                });
-                (geo.dividers || []).forEach(divider => {
-                    const y0 = geo.top + 2, y1 = geo.top + geo.height - 2;
-                    regions.append("line")
-                        .attr("class", "topologygraph-divider")
-                        .attr("x1", divider.x).attr("x2", divider.x)
-                        .attr("y1", y0).attr("y2", y1)
-                        .attr("stroke", textColor)
-                        .attr("stroke-opacity", 0.4)
-                        .attr("stroke-dasharray", "6,4");
-                    [[divider.left, "end", -6], [divider.right, "start", 6]].forEach(([label, anchor, dx]) => regions.append("text")
-                        .attr("class", "topologygraph-divider-label")
-                        .attr("x", divider.x + dx)
-                        .attr("y", y0 + 10)
-                        .attr("text-anchor", anchor)
-                        .attr("font-size", 11)
-                        .attr("fill", textColor)
-                        .attr("fill-opacity", 0.7)
-                        .text(label));
-                });
+                        if (column) return SEGMENT_TINTS[String(column.name).toLowerCase()];
+                    }
+                    return null;
+                };
 
                 const boxRects = content.append("g")
                     .attr("fill", "none")
@@ -2792,14 +2939,16 @@
             };
             const laneToggle = regionToggle("topologygraph-lanes", "Lanes", lanesOn, on => { lanesOn = on; });
             const segmentToggle = regionToggle("topologygraph-segments", "Segments", segmentsOn, on => { segmentsOn = on; });
+            const envToggle = regionToggle("topologygraph-environments", "Environments", envsOn, on => { envsOn = on; });
             const updateLaneToggle = () => {
                 laneToggle.toggle.title = "Lanes by host group (" + lanePatterns.join(", ") + ")";
                 segmentToggle.toggle.title = "Segments by host group side by side, with a divider: " + segments.join(", ");
+                envToggle.toggle.title = "Split the graph top to bottom by environment: " + envPatterns.join(", ");
             };
 
 
 
-            controls.append(notifiedToggle, collapseToggle, shortToggle, kindToggle, laneToggle.toggle, segmentToggle.toggle,
+            controls.append(notifiedToggle, collapseToggle, shortToggle, kindToggle, envToggle.toggle, laneToggle.toggle, segmentToggle.toggle,
                 groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
@@ -3105,6 +3254,7 @@
                     // Kinds and lanes only when there is something to show
                     lanePatterns = (data.lanes || []).map(String).filter(Boolean);
                     laneOther = data.lane_other === "separate" ? "separate" : "shared";
+                    envPatterns = (data.environments || []).map(String).filter(Boolean);
                     segments = (data.segments || []).map(String).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
                     // Short names from every host known, so they don't change
@@ -3113,6 +3263,8 @@
                     shortToggle.hidden = ![...shortened].some(([full, short]) => full !== short);
                     laneToggle.toggle.hidden = laneKeys(fullData).size < 2;
                     segmentToggle.toggle.hidden = new Set(fullData.nodes.map(rankOf).filter(r => r >= 0)).size < 2;
+                    // Offered when the hosts fall into two environments or more
+                    envToggle.toggle.hidden = !envPatterns.length || new Set(fullData.nodes.map(n => envOf(n).key)).size < 2;
                     updateLaneToggle();
                     withinLegend.textContent = graphedGroups.length > 1 ? "in groups" : "in group";
                     linkPatterns = (data.hostgroup_links || []).map(String).filter(Boolean);
