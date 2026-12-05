@@ -157,3 +157,21 @@ test('no synthetic hosts: nothing to collapse', async () => {
         await close();
     }
 });
+
+test('a member down in a downtime counts as healthy, but makes the line amber', async () => {
+    const data = fixture('quorum');
+    data.nodes.find(n => n.name === 'k8sworker51x2').in_downtime = true;
+    // As the server sends it: healthy 3 of 3, one of them only thanks to the downtime
+    Object.assign(data.nodes.find(n => n.name === 'dc2_worker_xray2').aggregate, {
+        healthy: 3, not_ok: 1, up: ['k8sworker52x2', 'k8sworker53x2'], downtime: ['k8sworker51x2'], down: []
+    });
+    const {page, close} = await open({data});
+    try {
+        const v = await view(page);
+        assert.equal(v.badges.dc2_worker_xray2.text, '2 of 3 · 3 up');
+        assert.equal(v.badges.dc2_worker_xray2.colour, AMBER, 'not OK, so not green');
+        assert.match(v.titles.dc2_worker_xray2, /members in downtime \(count as healthy\): k8sworker51x2/);
+    } finally {
+        await close();
+    }
+});

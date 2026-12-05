@@ -109,6 +109,29 @@ check('perfdata: a string, quoted labels, and without it', [
     Aggregation::healthyPerfdata("'healthy'=2;;2:;0;3 not_ok=1;;;0;3"),
     Aggregation::healthyPerfdata(['not_ok=1;;;0;3']),
     Aggregation::healthyPerfdata(null)
-], [['healthy' => 2, 'needed' => 2, 'total' => 3], null, null]);
+], [['healthy' => 2, 'needed' => 2, 'total' => 3, 'not_ok' => 1], null, null]);
+
+// --- downtime -------------------------------------------------------------------
+
+$dt = [
+    'db'        => ['state' => 1, 'last_check' => 5, 'downtime_depth' => 1, 'vars' => []],  // down, planned
+    'db-stag'   => ['state' => 1, 'last_check' => 5, 'vars' => ['real_host' => 'db']],      // down
+    'web'       => ['state' => 1, 'last_check' => 5, 'vars' => []],
+    'app'       => ['state' => 0, 'last_check' => 5, 'vars' => []]
+];
+check('combine: down in a downtime ranks between up and down', [
+    Aggregation::combine('db', ['db', 'db-stag'], $dt, 'best'),
+    Aggregation::combine('db', ['db', 'db-stag'], $dt, 'worst'),
+    Aggregation::combine('db', ['db'], $dt, 'majority'),
+    Aggregation::combine('db', ['db', 'db-stag'], $dt, 'home')
+], ['downtime', 'down', 'downtime', 'downtime']);
+$s = Aggregation::summary('agg', Aggregation::config(synth(['members' => ['db', 'web', 'app'], 'mode' => 'quorum'])), $dt, []);
+check('summary: a member in downtime counts as healthy, but not OK', [
+    $s['healthy'], $s['not_ok'], $s['up'], $s['downtime'], $s['down']
+], [2, 2, ['app'], ['db'], ['web']]);
+$withAggregator = Aggregation::summary('agg', Aggregation::config(synth(['members' => ['db'], 'mode' => 'all'])), $dt, [], [
+    'performance_data' => ['healthy=1;;1:;0;1', 'not_ok=1;;;0;1']
+]);
+check('summary: the aggregator\'s not_ok wins', [$withAggregator['healthy'], $withAggregator['not_ok']], [1, 1]);
 
 finish();

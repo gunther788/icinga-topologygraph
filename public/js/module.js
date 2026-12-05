@@ -76,11 +76,21 @@
 
     // ok: every member up; degraded: some aren't, but enough are; failed:
     // fewer are up than needed
+    // As the aggregator decides it: failed when fewer members are healthy
+    // than needed (a member down in a downtime counts as healthy), degraded
+    // while any member isn't OK (down, unknown, or in a downtime), else ok
     function aggregateHealth(aggregate) {
-        const up = healthyCount(aggregate);
-        if (up >= aggregate.total) return "ok";
-        if (aggregate.needed !== null && up < aggregate.needed) return "failed";
-        return "degraded";
+        const healthy = healthyCount(aggregate);
+        if (aggregate.needed !== null && healthy < aggregate.needed) return "failed";
+        const notOk = typeof aggregate.not_ok === "number" ? aggregate.not_ok : aggregate.total - aggregate.up.length;
+        return notOk > 0 || healthy < aggregate.total ? "degraded" : "ok";
+    }
+
+    // Down, but in a downtime: planned work. The aggregator counts such a
+    // member as healthy (though not OK); the graph draws it like Icinga Web
+    // draws downtimes, in a lighter shade
+    function inPlannedDowntime(node) {
+        return !!node && isProblem(node) && !!node.in_downtime;
     }
 
     // A host drawn for several host objects (sources): a dot each, this far
@@ -1946,14 +1956,18 @@
                     groups.get(l.redundancy_group).push(l.source);
                 });
                 const parentUp = name => stateName(nodeByName.get(name)) === "up";
-                // ok, or "degraded" (this branch's parents are down, others in
-                // the group are up), or "failed" (no parent of the group is up)
+                // A parent down in a downtime still counts as available, as
+                // the aggregator counts such members
+                const parentAvailable = name => parentUp(name) || inPlannedDowntime(nodeByName.get(name));
+                // ok, or "degraded" (this branch's parents are down or in a
+                // downtime, while the group still has one available), or
+                // "failed" (no parent of the group is available)
                 const redundancyHealth = e => {
                     const groupParents = new Set();
                     (e.children || [e.child]).forEach(c => {
                         ((redundancy.get(c) || new Map()).get(e.redundancy) || []).forEach(p => groupParents.add(p));
                     });
-                    if (![...groupParents].some(parentUp)) return "failed";
+                    if (![...groupParents].some(parentAvailable)) return "failed";
                     return e.parents.some(parentUp) ? "ok" : "degraded";
                 };
                 const forkOf = e => !aggregateOf(e) && e.redundancy ? e.redundancy : null;
@@ -2284,11 +2298,16 @@
                             + (d.aggregate.sources ? " (sources: " + d.aggregate.sources + ")" : "") : null,
                         d.aggregate && d.aggregate.result ? "aggregator: " + d.aggregate.result : null,
                         d.aggregate && d.aggregate.down.length ? "members down: " + d.aggregate.down.join(", ") : null,
+                        d.aggregate && (d.aggregate.downtime || []).length
+                            ? "members in downtime (count as healthy): " + d.aggregate.downtime.join(", ") : null,
                         folded.has(d.name) ? "members collapsed: " + folded.get(d.name).join(", ") : null,
                         ...[...(redundancy.get(d.name) || new Map())].map(([group, parents]) => {
-                            const down = parents.filter(p => !parentUp(p));
-                            return "redundancy group " + group + ": " + (parents.length - down.length) + " of "
-                                + parents.length + " parents up" + (down.length ? " (down: " + down.join(", ") + ")" : "");
+                            const planned = parents.filter(p => !parentUp(p) && parentAvailable(p));
+                            const down = parents.filter(p => !parentAvailable(p));
+                            const notes = [down.length ? "down: " + down.join(", ") : null,
+                                planned.length ? "in downtime: " + planned.join(", ") : null].filter(Boolean);
+                            return "redundancy group " + group + ": " + (parents.length - down.length - planned.length) + " of "
+                                + parents.length + " parents up" + (notes.length ? " (" + notes.join("; ") + ")" : "");
                         }),
                         d.aggregate && d.aggregate.unknown.length ? "members unknown or pending: " + d.aggregate.unknown.join(", ") : null,
                         d.inGroup ? null : graphedGroups.length > 1
@@ -2304,7 +2323,7 @@
                         .attr("display", d => ringState(d) ? null : "none")
                         .attr("stroke", d => COLOURS[ringState(d)] || "none")
                         .attr("stroke-dasharray", d => allHandled(d) ? "2,2" : null)
-                        .attr("stroke-opacity", d => allHandled(d) ? 0.6 : 1);
+                        .attr("stroke-opacity", d => (allHandled(d) ? 0.6 : 1) * (d.in_downtime ? 0.6 : 1));
                     const badgeColour = d => ({ok: textColor, degraded: COLOURS.warning, failed: COLOURS.down})[aggregateHealth(d.aggregate)];
                     badges.select("text")
                         .attr("x", d => labelLeft.get(d.name) - BADGE_GAP - 4)
@@ -2333,16 +2352,17 @@
                         .attr("display", s => ringState(src(s)) ? null : "none")
                         .attr("stroke", s => COLOURS[ringState(src(s))] || "none")
                         .attr("stroke-dasharray", s => allHandled(src(s)) ? "2,2" : null)
-                        .attr("stroke-opacity", s => allHandled(src(s)) ? 0.6 : 1);
+                        .attr("stroke-opacity", s => (allHandled(src(s)) ? 0.6 : 1) * (src(s).in_downtime ? 0.6 : 1));
                     sourceCircles
                         .attr("fill", s => stateColor(src(s)))
-                        .attr("fill-opacity", s => isHandled(src(s)) ? 0.45 : 1);
+                        .attr("fill-opacity", s => isHandled(src(s)) || src(s).in_downtime ? 0.45 : 1);
                     circles
                         .attr("fill", d => stateColor(d))
-                        .attr("fill-opacity", d => isHandled(d) ? 0.45 : 1);
+                        // (in a downtime: lighter, as in Icinga Web, even when up)
+                        .attr("fill-opacity", d => isHandled(d) || d.in_downtime ? 0.45 : 1);
                     labels
                         .attr("fill", d => d.inGroup ? stateColor(d) : textColor)
-                        .attr("opacity", d => (d.inGroup ? 1 : 0.6) * (isHandled(d) ? 0.6 : 1));
+                        .attr("opacity", d => (d.inGroup ? 1 : 0.6) * (isHandled(d) || d.in_downtime ? 0.6 : 1));
                     edgePaths
                         .attr("stroke", arrowColour)
                         .attr("opacity", arrowOpacity)
