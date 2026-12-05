@@ -47,7 +47,8 @@ group, the host groups offered on the page, and the refresh interval.
   while only some are, so one worker down in a pool doesn't look like the whole pool failing.
 - **Colours:** dots and names show host state: green for up, red for down, purple for unreachable (down only
   because a parent is down), blue for pending, grey for unknown. Problems that are acknowledged or in downtime are
-  faded.
+  faded, and so is every host in a downtime, even when it is up (its dot, its service ring and its name), the way
+  Icinga Web shows downtimes.
 - **Arrows:** blue between hosts of the graphed groups, gray when a host outside them is at either end (a dependency
   that ties other hosts into the graph). Both are drawn at the same width, opacity and lightness. An arrow from a host that is down or unreachable takes that host's colour
   either way.
@@ -55,7 +56,9 @@ group, the host groups offered on the page, and the refresh interval.
   group, not all of them. Each of those parents gets its own dashed arrow, and the arrows fork off a small hollow
   circle next to the child, so a pair of symmetric services in two data centres reads as "either one". A parent
   without a redundancy group keeps a plain arrow: it is required. The colours show how much redundancy is left:
-  an arrow to a parent that is down is amber while another parent of the group is up, and red when none is. The
+  an arrow to a parent that is down is amber while another parent of the group is available, and red when none is.
+  A parent that is down but in a downtime counts as available (its own arrow is amber), as the aggregator counts
+  such members. The
   hover text lists each group, for example `redundancy group svc: 1 of 2 parents up (down: svc-dc1)`. Alternative
   parents are never boxed together, so each keeps its own arrow.
 - **Synthetic hosts with members:** synthetic hosts are read the way
@@ -92,8 +95,10 @@ group, the host groups offered on the page, and the refresh interval.
   the aggregator's result line. Without it, the counts are worked out here from the sources' host states by the
   same rules, including members that aren't drawn.
 
-  The line and the badge are neutral while every member is healthy, amber while some aren't but enough are, and
-  red when too few are. Hover over the host to see which members are down.
+  The line and the badge are neutral while every member is OK, amber while some aren't but enough are healthy, and
+  red when too few are. As in the aggregator, a member that is down but in a downtime counts as healthy (planned
+  work) but not as OK, so it makes the line amber, not red. Sources rank as the aggregator ranks them: up, then
+  down in a downtime, then down. Hover over the host to see which members are down or in a downtime.
 
   Members don't need to be parents, and usually shouldn't be. Each Icinga `Dependency` counts on its own, so
   with every member as a parent, one member down makes the synthetic host unreachable, and its notifications are

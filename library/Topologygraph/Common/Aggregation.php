@@ -162,7 +162,7 @@ final class Aggregation
     public static function summary($name, array $config, array $hosts, array $groupHosts, $health = null)
     {
         $sources = self::sources($config, $hosts, $groupHosts, $name);
-        $up = $down = $unknown = [];
+        $up = $downtime = $down = $unknown = [];
         $members = [];
         $multiple = false;
         foreach ($sources as $real => $names) {
@@ -171,6 +171,8 @@ final class Aggregation
             $state = self::combine($real, $names, $hosts, $config['sources']);
             if ($state === 'up') {
                 $up[] = $real;
+            } elseif ($state === 'downtime') {
+                $downtime[] = $real;
             } elseif ($state === 'down') {
                 $down[] = $real;
             } else {
@@ -182,11 +184,15 @@ final class Aggregation
             'mode'    => $config['mode'],
             'needed'  => self::needed($config['mode'], $config['quorum'], $total),
             'total'   => $total,
-            'healthy' => count($up),
+            // Healthy: up, or down in a downtime (planned work), as the
+            // aggregator counts them; not OK: everything but up
+            'healthy' => count($up) + count($downtime),
+            'not_ok'  => $total - count($up),
             // Every source of every member, as drawn
             'members' => array_values(array_unique($members)),
             'sources' => $multiple ? $config['sources'] : null,
             'up'      => $up,
+            'downtime' => $downtime,
             'down'    => $down,
             'unknown' => $unknown,
             'from'    => 'graph',
@@ -199,6 +205,9 @@ final class Aggregation
             $summary['healthy'] = $perfdata['healthy'];
             $summary['needed'] = $perfdata['needed'];
             $summary['total'] = $perfdata['total'];
+            if ($perfdata['not_ok'] !== null) {
+                $summary['not_ok'] = $perfdata['not_ok'];
+            }
             $summary['from'] = 'aggregator';
         }
         if (! empty($health['output'])) {
@@ -209,41 +218,44 @@ final class Aggregation
     }
 
     /**
-     * A member's state from its sources' host states, by the sources policy.
-     * Sources without a check result (or unknown to Icinga) are left out.
+     * A member's state from its sources' host states, by the sources policy,
+     * ranking them as the aggregator does: up, then down in a downtime
+     * (planned work: healthy, but not OK), then down. Sources without a check
+     * result (or unknown to Icinga) are left out.
      *
-     * @return string up, down or unknown
+     * @return string up, downtime, down or unknown
      */
     public static function combine($real, array $names, array $hosts, $policy)
     {
-        $checked = [];
+        $rank = [];
         foreach ($names as $name) {
             $attrs = $hosts[$name] ?? null;
             if ($attrs === null || ! isset($attrs['state']) || ($attrs['last_check'] ?? 0) <= 0) {
                 continue;
             }
-            $checked[$name] = ((int) $attrs['state']) === 0;
+            $rank[$name] = ((int) $attrs['state']) === 0 ? 0 : ((($attrs['downtime_depth'] ?? 0) > 0) ? 1 : 2);
         }
-        if (! $checked) {
+        if (! $rank) {
             return 'unknown';
         }
-        $ups = count(array_filter($checked));
+        $states = ['up', 'downtime', 'down'];
         if ($policy === 'home') {
-            $home = self::home($real, array_keys($checked), $hosts);
+            $home = self::home($real, array_keys($rank), $hosts);
             if ($home !== null) {
-                return $checked[$home] ? 'up' : 'down';
+                return $states[$rank[$home]];
             }
             $policy = 'best';
         }
+        $ranked = array_values($rank);
+        sort($ranked);
         if ($policy === 'worst') {
-            $isUp = $ups === count($checked);
-        } elseif ($policy === 'majority') {
-            $isUp = $ups > intdiv(count($checked), 2);
-        } else {
-            $isUp = $ups > 0; // best
+            return $states[end($ranked)];
+        }
+        if ($policy === 'majority') {
+            return $states[$ranked[intdiv(count($ranked), 2)]];
         }
 
-        return $isUp ? 'up' : 'down';
+        return $states[$ranked[0]]; // best
     }
 
     /** The home object among checked sources: vars.home = true, else the one named like the real host */
@@ -261,22 +273,26 @@ final class Aggregation
     }
 
     /**
-     * healthy=<n>;;<required>:;0;<total> from the aggregator's perfdata
+     * healthy=<n>;;<required>:;0;<total> (and not_ok=<n>) from the aggregator's perfdata
      *
      * @param array|string|null $perfdata
      *
-     * @return array|null ['healthy', 'needed', 'total']
+     * @return array|null ['healthy', 'needed', 'total', 'not_ok' (null if not given)]
      */
     public static function healthyPerfdata($perfdata)
     {
+        $result = null;
+        $notOk = null;
         foreach ((array) $perfdata as $line) {
             foreach (preg_split('/\s+/', trim((string) $line)) as $item) {
                 if (preg_match("/^'?healthy'?=(\d+)[^;]*;[^;]*;(\d+):?;[^;]*;(\d+)/", $item, $m)) {
-                    return ['healthy' => (int) $m[1], 'needed' => (int) $m[2], 'total' => (int) $m[3]];
+                    $result = ['healthy' => (int) $m[1], 'needed' => (int) $m[2], 'total' => (int) $m[3]];
+                } elseif (preg_match("/^'?not_ok'?=(\d+)/", $item, $m)) {
+                    $notOk = (int) $m[1];
                 }
             }
         }
 
-        return null;
+        return $result === null ? null : $result + ['not_ok' => $notOk];
     }
 }

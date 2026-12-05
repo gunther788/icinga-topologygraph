@@ -252,3 +252,21 @@ test('dependencies between two hosts outside the group are drawn, in gray', asyn
         await close();
     }
 });
+
+test('hosts in a downtime are drawn lighter, even when up', async () => {
+    const data = fixture('small');
+    data.nodes.find(n => n.name === 'lb-1').in_downtime = true;
+    const {page, close} = await open({data});
+    try {
+        const look = name => page.$eval(`.topologygraph-viewport a[href="#${name}"]`, a => ({
+            dot: a.querySelector('circle[r="5"]').getAttribute('fill-opacity'),
+            label: a.querySelector('text').getAttribute('opacity')
+        }));
+        const planned = await look('lb-1'), normal = await look('fw-1');
+        assert.equal(planned.dot, '0.45');
+        assert.ok(+planned.label < +normal.label, `the name is lighter (${planned.label} vs ${normal.label})`);
+        assert.equal(normal.dot, '1');
+    } finally {
+        await close();
+    }
+});

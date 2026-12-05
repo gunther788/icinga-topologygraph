@@ -82,3 +82,18 @@ test('without redundancy groups nothing is dashed and the legend entry is hidden
         await close();
     }
 });
+
+test('a parent down in a downtime still counts as available: amber, not red', async () => {
+    const data = fixture('redundancy');
+    data.nodes.find(n => n.name === 'cache-dc1').in_downtime = true;
+    const {page, close} = await open({data});
+    try {
+        const b = await branches(page);
+        assert.equal(find(b, 'blog', 'cache-dc1').stroke, AMBER, 'in downtime: amber');
+        assert.equal(find(b, 'blog', 'cache-dc2').stroke, AMBER, 'down, but the group still has an available parent');
+        const title = await page.$eval('.topologygraph-viewport a[href="#blog"] title', t => t.textContent);
+        assert.match(title, /redundancy group cache: 0 of 2 parents up \(down: cache-dc2; in downtime: cache-dc1\)/);
+    } finally {
+        await close();
+    }
+});

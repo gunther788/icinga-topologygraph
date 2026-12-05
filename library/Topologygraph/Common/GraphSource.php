@@ -24,7 +24,7 @@ final class GraphSource
     const HOST_ATTRS = 'attrs=name&attrs=display_name&attrs=state&attrs=last_check&attrs=groups&attrs=zone'
         . '&attrs=last_reachable&attrs=acknowledgement&attrs=downtime_depth&attrs=vars';
     // Enough to count a synthetic host's members that aren't drawn
-    const MEMBER_ATTRS = 'attrs=name&attrs=state&attrs=last_check&attrs=groups&attrs=vars';
+    const MEMBER_ATTRS = 'attrs=name&attrs=state&attrs=last_check&attrs=downtime_depth&attrs=groups&attrs=vars';
     // The aggregator's result on a synthetic host's health service
     const HEALTH_ATTRS = 'attrs=host_name&attrs=last_check_result';
     const DEPENDENCY_ATTRS = 'attrs=parent_host_name&attrs=child_host_name&attrs=child_service_name'
