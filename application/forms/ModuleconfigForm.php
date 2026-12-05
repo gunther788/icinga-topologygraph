@@ -98,6 +98,15 @@ class ModuleconfigForm extends ConfigForm
             'required' => false,
         ]);
 
+        $this->addElement('text', 'graph_environments', [
+            'label' => 'Environments',
+            'description' => 'Host groups that split the graph top to bottom when "Environments" is ticked on the page,'
+                . ' comma-separated, in this order; * matches any characters. Each is laid out on its own; a host in'
+                . ' several counts in the first, hosts in none go into "other" at the bottom',
+            'value' => 'prod, preprod, stag, nightly, dev, lab',
+            'required' => false,
+        ]);
+
         $this->addElement('select', 'graph_lane_other', [
             'label' => 'Hosts in no lane',
             'description' => 'Hosts in none of the lane groups: in one lane with the hosts in several of them, between'

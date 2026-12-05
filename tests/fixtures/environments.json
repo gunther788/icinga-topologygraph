@@ -1,0 +1,396 @@
+{
+ "nodes": [
+  {
+   "name": "fca_nightly_instance.prod",
+   "label": "fca_nightly_instance.prod",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca_nightly_instance.prod",
+   "kind": "instance",
+   "groups": [
+    "amber",
+    "prod"
+   ]
+  },
+  {
+   "name": "ra.prod.nightly.fca.swisssign.xyz",
+   "label": "ra.prod.nightly.fca.swisssign.xyz",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#ra.prod.nightly.fca.swisssign.xyz",
+   "kind": "ext",
+   "groups": [
+    "amber",
+    "prod"
+   ]
+  },
+  {
+   "name": "fca-nightly.prod.alfadmz1.test.swsnet.ch",
+   "label": "fca-nightly.prod.alfadmz1.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.prod.alfadmz1.test.swsnet.ch",
+   "kind": "endpoint",
+   "groups": [
+    "dc1",
+    "amber",
+    "prod"
+   ]
+  },
+  {
+   "name": "fca-nightly.prod.alfadmz2.test.swsnet.ch",
+   "label": "fca-nightly.prod.alfadmz2.test.swsnet.ch",
+   "state": 1,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.prod.alfadmz2.test.swsnet.ch",
+   "kind": "endpoint",
+   "groups": [
+    "dc2",
+    "amber",
+    "prod"
+   ]
+  },
+  {
+   "name": "fca_nightly.prod",
+   "label": "fca_nightly.prod",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca_nightly.prod",
+   "kind": "project",
+   "groups": [
+    "green",
+    "prod"
+   ]
+  },
+  {
+   "name": "dc1_worker_alfa1.prod",
+   "label": "dc1_worker_alfa1.prod",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#dc1_worker_alfa1.prod",
+   "kind": "worker",
+   "groups": [
+    "dc1",
+    "green",
+    "prod"
+   ]
+  },
+  {
+   "name": "dc2_worker_alfa2.prod",
+   "label": "dc2_worker_alfa2.prod",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#dc2_worker_alfa2.prod",
+   "kind": "worker",
+   "groups": [
+    "dc2",
+    "green",
+    "prod"
+   ]
+  },
+  {
+   "name": "fca-nightly.prod.alfa1.test.swsnet.ch",
+   "label": "fca-nightly.prod.alfa1.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.prod.alfa1.test.swsnet.ch",
+   "kind": "gateway",
+   "groups": [
+    "dc1",
+    "green",
+    "prod"
+   ]
+  },
+  {
+   "name": "fca-nightly.prod.alfa2.test.swsnet.ch",
+   "label": "fca-nightly.prod.alfa2.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.prod.alfa2.test.swsnet.ch",
+   "kind": "gateway",
+   "groups": [
+    "dc2",
+    "green",
+    "prod"
+   ]
+  },
+  {
+   "name": "monitoring-probe.prod",
+   "label": "monitoring-probe.prod",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#monitoring-probe.prod",
+   "kind": "instance",
+   "groups": [
+    "dc1",
+    "prod"
+   ]
+  },
+  {
+   "name": "fca_nightly_instance.stag",
+   "label": "fca_nightly_instance.stag",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca_nightly_instance.stag",
+   "kind": "instance",
+   "groups": [
+    "amber",
+    "stag"
+   ]
+  },
+  {
+   "name": "ra.stag.nightly.fca.swisssign.xyz",
+   "label": "ra.stag.nightly.fca.swisssign.xyz",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#ra.stag.nightly.fca.swisssign.xyz",
+   "kind": "ext",
+   "groups": [
+    "amber",
+    "stag"
+   ]
+  },
+  {
+   "name": "fca-nightly.stag.alfadmz1.test.swsnet.ch",
+   "label": "fca-nightly.stag.alfadmz1.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.stag.alfadmz1.test.swsnet.ch",
+   "kind": "endpoint",
+   "groups": [
+    "dc1",
+    "amber",
+    "stag"
+   ]
+  },
+  {
+   "name": "fca-nightly.stag.alfadmz2.test.swsnet.ch",
+   "label": "fca-nightly.stag.alfadmz2.test.swsnet.ch",
+   "state": 1,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.stag.alfadmz2.test.swsnet.ch",
+   "kind": "endpoint",
+   "groups": [
+    "dc2",
+    "amber",
+    "stag"
+   ]
+  },
+  {
+   "name": "fca_nightly.stag",
+   "label": "fca_nightly.stag",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca_nightly.stag",
+   "kind": "project",
+   "groups": [
+    "green",
+    "stag"
+   ]
+  },
+  {
+   "name": "dc1_worker_alfa1.stag",
+   "label": "dc1_worker_alfa1.stag",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#dc1_worker_alfa1.stag",
+   "kind": "worker",
+   "groups": [
+    "dc1",
+    "green",
+    "stag"
+   ]
+  },
+  {
+   "name": "dc2_worker_alfa2.stag",
+   "label": "dc2_worker_alfa2.stag",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#dc2_worker_alfa2.stag",
+   "kind": "worker",
+   "groups": [
+    "dc2",
+    "green",
+    "stag"
+   ]
+  },
+  {
+   "name": "fca-nightly.stag.alfa1.test.swsnet.ch",
+   "label": "fca-nightly.stag.alfa1.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.stag.alfa1.test.swsnet.ch",
+   "kind": "gateway",
+   "groups": [
+    "dc1",
+    "green",
+    "stag"
+   ]
+  },
+  {
+   "name": "fca-nightly.stag.alfa2.test.swsnet.ch",
+   "label": "fca-nightly.stag.alfa2.test.swsnet.ch",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#fca-nightly.stag.alfa2.test.swsnet.ch",
+   "kind": "gateway",
+   "groups": [
+    "dc2",
+    "green",
+    "stag"
+   ]
+  },
+  {
+   "name": "monitoring-probe.stag",
+   "label": "monitoring-probe.stag",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#monitoring-probe.stag",
+   "kind": "instance",
+   "groups": [
+    "dc1",
+    "stag"
+   ]
+  },
+  {
+   "name": "core-router",
+   "label": "core-router",
+   "state": 0,
+   "last_check": 1,
+   "member": true,
+   "link": "#core-router",
+   "groups": [
+    "green"
+   ],
+   "kind": "router"
+  }
+ ],
+ "links": [
+  {
+   "source": "ra.prod.nightly.fca.swisssign.xyz",
+   "target": "fca_nightly_instance.prod"
+  },
+  {
+   "source": "fca-nightly.prod.alfadmz1.test.swsnet.ch",
+   "target": "ra.prod.nightly.fca.swisssign.xyz"
+  },
+  {
+   "source": "fca-nightly.prod.alfadmz2.test.swsnet.ch",
+   "target": "ra.prod.nightly.fca.swisssign.xyz"
+  },
+  {
+   "source": "fca_nightly.prod",
+   "target": "fca-nightly.prod.alfadmz1.test.swsnet.ch"
+  },
+  {
+   "source": "fca_nightly.prod",
+   "target": "fca-nightly.prod.alfadmz2.test.swsnet.ch"
+  },
+  {
+   "source": "dc1_worker_alfa1.prod",
+   "target": "fca_nightly.prod"
+  },
+  {
+   "source": "dc2_worker_alfa2.prod",
+   "target": "fca_nightly.prod"
+  },
+  {
+   "source": "fca-nightly.prod.alfa1.test.swsnet.ch",
+   "target": "dc1_worker_alfa1.prod"
+  },
+  {
+   "source": "fca-nightly.prod.alfa2.test.swsnet.ch",
+   "target": "dc2_worker_alfa2.prod"
+  },
+  {
+   "source": "fca-nightly.prod.alfa1.test.swsnet.ch",
+   "target": "monitoring-probe.prod"
+  },
+  {
+   "source": "ra.stag.nightly.fca.swisssign.xyz",
+   "target": "fca_nightly_instance.stag"
+  },
+  {
+   "source": "fca-nightly.stag.alfadmz1.test.swsnet.ch",
+   "target": "ra.stag.nightly.fca.swisssign.xyz"
+  },
+  {
+   "source": "fca-nightly.stag.alfadmz2.test.swsnet.ch",
+   "target": "ra.stag.nightly.fca.swisssign.xyz"
+  },
+  {
+   "source": "fca_nightly.stag",
+   "target": "fca-nightly.stag.alfadmz1.test.swsnet.ch"
+  },
+  {
+   "source": "fca_nightly.stag",
+   "target": "fca-nightly.stag.alfadmz2.test.swsnet.ch"
+  },
+  {
+   "source": "dc1_worker_alfa1.stag",
+   "target": "fca_nightly.stag"
+  },
+  {
+   "source": "dc2_worker_alfa2.stag",
+   "target": "fca_nightly.stag"
+  },
+  {
+   "source": "fca-nightly.stag.alfa1.test.swsnet.ch",
+   "target": "dc1_worker_alfa1.stag"
+  },
+  {
+   "source": "fca-nightly.stag.alfa2.test.swsnet.ch",
+   "target": "dc2_worker_alfa2.stag"
+  },
+  {
+   "source": "fca-nightly.stag.alfa1.test.swsnet.ch",
+   "target": "monitoring-probe.stag"
+  },
+  {
+   "source": "core-router",
+   "target": "dc1_worker_alfa1.prod"
+  },
+  {
+   "source": "core-router",
+   "target": "dc1_worker_alfa1.stag"
+  }
+ ],
+ "lanes": [
+  "dc1",
+  "dc2"
+ ],
+ "segments": [
+  "red",
+  "amber",
+  "green",
+  "blue"
+ ],
+ "environments": [
+  "prod",
+  "preprod",
+  "stag",
+  "nightly",
+  "dev",
+  "lab"
+ ]
+}

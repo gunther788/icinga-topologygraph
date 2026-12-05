@@ -121,6 +121,13 @@ group, the host groups offered on the page, and the refresh interval.
   its hover text and matched by the host checklist's filter. Tick **Kinds** (kept in the address as `kind=show`)
   to show it in front of each name, in gray: `endpoint / fca-nightly.alfadmz1.test.swsnet.ch`. Off by default; the
   option only appears when some host has a kind.
+- **Environments:** tick **Environments** (kept in the address as `envs=on`; off by default) to split the graph top
+  to bottom by the host groups in the **Environments** setting (default `prod, preprod, stag, nightly, dev, lab`, in
+  that order; wildcards work). Each environment is drawn in its own outlined band, like the whole graph: its own
+  lanes, segments, dividers and tints, just smaller. All environments use the same columns, so a host type sits in
+  the same column everywhere, and dependencies between environments are drawn as arrows between the bands. A host
+  in several environment groups goes into the first; hosts in none go into "other" at the bottom. The checkbox only
+  appears when the hosts drawn fall into two environments or more.
 - **Lanes and segments:** two settings group the graph so similar hosts sit together.
   - **Lanes** (default `dc1, dc2`): host groups that split the graph into horizontal bands, drawn as dotted
     outlines with the group's name. A host in one of them goes into its lane. Hosts in several of them and hosts in
@@ -283,7 +290,8 @@ apply Dependency "host-parent" for (parent in host.vars.parents) to Host {
    - **Web UI:** where host links open, Icinga Web 2 (monitoring) or Icinga DB Web;
    - **Default host group:** graphed until another is chosen on the page (default `synthetic`);
    - **Offered host groups:** the host groups that can be chosen on the page, one pattern per line (see below);
-   - **Lanes**, **Hosts in no lane** and **Segments:** see [What the graph shows](#what-the-graph-shows);
+   - **Environments**, **Lanes**, **Hosts in no lane** and **Segments:** see
+     [What the graph shows](#what-the-graph-shows);
    - **Quick links:** host groups to link to, top left (see [Using it](#using-it));
    - **Refresh interval:** seconds between updates while the graph is open (default 15, at least 5).
 4. Save the changes, then open **Topology Graph** from the menu.
