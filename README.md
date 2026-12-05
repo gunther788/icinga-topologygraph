@@ -125,7 +125,9 @@ group, the host groups offered on the page, and the refresh interval.
   to bottom by the host groups in the **Environments** setting (default `prod, preprod, stag, nightly, dev, lab`, in
   that order; wildcards work). Each environment is drawn in its own outlined band, like the whole graph: its own
   lanes, segments, dividers and tints, just smaller. All environments use the same columns, so a host type sits in
-  the same column everywhere, and dependencies between environments are drawn as arrows between the bands. A host
+  the same column everywhere, and dependencies between environments are drawn as arrows between the bands. The
+  segments line up too: the dividers are worked out from all hosts and drawn at the same place in every band, and the
+  tints fill each band from its left end to its right end. A host
   in several environment groups goes into the first; hosts in none go into "other" at the bottom. The checkbox only
   appears when the hosts drawn fall into two environments or more.
 - **Lanes and segments:** two settings group the graph so similar hosts sit together.
