@@ -127,3 +127,19 @@ test('the segments line up across environments, and fill each band end to end', 
         await close();
     }
 });
+
+test('host groups joined with + share one band', async () => {
+    const data = fixture('environments');
+    data.environments = ['prod + stag', 'nightly + dev + test'];
+    const {page, errors, close} = await open({data, viewport: {width: 1600, height: 900}, query: '?envs=on'});
+    try {
+        const v = await view(page);
+        assert.deepEqual(v.envs.map(e => e.label), ['prod + stag', 'other'], 'empty bands are left out');
+        assert.equal(envOf(v, 'dc1_worker_alfa1.prod'), 'prod + stag');
+        assert.equal(envOf(v, 'dc1_worker_alfa1.stag'), 'prod + stag');
+        assert.equal(envOf(v, 'core-router'), 'other');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});

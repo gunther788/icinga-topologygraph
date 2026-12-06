@@ -152,7 +152,7 @@ class IndexController extends Controller
         $segments = $list($config->get('graph', 'segments', 'red, amber, green, blue'));
         $laneOther = $config->get('graph', 'lane_other', 'shared') === 'separate' ? 'separate' : 'shared';
         $links = $list($config->get('graph', 'links', ''));
-        $environments = $list($config->get('graph', 'environments', 'prod, preprod, stag, nightly, dev, lab'));
+        $environments = $list($config->get('graph', 'environments', 'prod + preprod, stag, nightly + dev + test, lab'));
 
         // Everyone looking at the graph gets the same data (one API user), so
         // share it for half the refresh interval: several open pages then cause
