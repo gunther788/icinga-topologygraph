@@ -101,9 +101,10 @@ class ModuleconfigForm extends ConfigForm
         $this->addElement('text', 'graph_environments', [
             'label' => 'Environments',
             'description' => 'Host groups that split the graph top to bottom when "Environments" is ticked on the page,'
-                . ' comma-separated, in this order; * matches any characters. Each is laid out on its own; a host in'
+                . ' comma-separated, one band each, in this order; groups joined with + share a band (e.g.'
+                . ' "prod + preprod"); * matches any characters. Each band is laid out on its own; a host in'
                 . ' several counts in the first, hosts in none go into "other" at the bottom',
-            'value' => 'prod, preprod, stag, nightly, dev, lab',
+            'value' => 'prod + preprod, stag, nightly + dev + test, lab',
             'required' => false,
         ]);
 

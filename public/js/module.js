@@ -1920,7 +1920,7 @@
             let lanesOn = urlState.lanes; // lanes by host group (standard layout)
             let segmentsOn = urlState.segments; // segments side by side (standard layout)
             let envsOn = urlState.environments; // split top to bottom by environment
-            let envPatterns = []; // host group patterns that make environments, top to bottom, from the settings
+            let envPatterns = []; // environment bands, top to bottom, from the settings: [{patterns, label}]
             let lanePatterns = []; // host group patterns that make lanes, from the settings
             let laneOther = "shared"; // hosts in none of them: with those in several ("shared") or "separate"
             let segments = []; // host group patterns that make segments, left to right, from the settings
@@ -1979,12 +1979,14 @@
             // group it is in, e.g. red for a host in both red and amber
             const rankOf = n => segments.findIndex(pattern => (n.groups || []).some(g => globRegex(pattern).test(g)));
             const laneKeys = data => new Set((data.nodes || []).map(n => laneOf(n).key));
-            // A host's environment: the first in the settings' order whose host
-            // group it is in; hosts in none share "other" at the bottom
+            // A host's environment band: the first in the settings' order with
+            // a host group it is in ("prod + preprod": either); hosts in none
+            // share "other" at the bottom
             const envOf = n => {
-                const index = envPatterns.findIndex(pattern => (n.groups || []).some(g => globRegex(pattern).test(g)));
+                const index = envPatterns.findIndex(band => band.patterns.some(pattern =>
+                    (n.groups || []).some(g => globRegex(pattern).test(g))));
                 return index < 0 ? {key: "\u0000other", label: "other", order: 1e9}
-                    : {key: envPatterns[index], label: envPatterns[index], order: index};
+                    : {key: envPatterns[index].label, label: envPatterns[index].label, order: index};
             };
             const layoutRegions = () => ({
                 laneOf: lanesOn && lanePatterns.length ? laneOf : null,
@@ -3280,7 +3282,10 @@
                     // Kinds and lanes only when there is something to show
                     lanePatterns = (data.lanes || []).map(String).filter(Boolean);
                     laneOther = data.lane_other === "separate" ? "separate" : "shared";
-                    envPatterns = (data.environments || []).map(String).filter(Boolean);
+                    envPatterns = (data.environments || []).map(entry => {
+                        const patterns = String(entry).split("+").map(p => p.trim()).filter(Boolean);
+                        return {patterns, label: patterns.join(" + ")};
+                    }).filter(band => band.patterns.length);
                     segments = (data.segments || []).map(String).filter(Boolean);
                     kindToggle.hidden = !fullData.nodes.some(n => n.kind);
                     // Short names from every host known, so they don't change

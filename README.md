@@ -122,8 +122,9 @@ group, the host groups offered on the page, and the refresh interval.
   to show it in front of each name, in gray: `endpoint / fca-nightly.alfadmz1.test.swsnet.ch`. Off by default; the
   option only appears when some host has a kind.
 - **Environments:** tick **Environments** (kept in the address as `envs=on`; off by default) to split the graph top
-  to bottom by the host groups in the **Environments** setting (default `prod, preprod, stag, nightly, dev, lab`, in
-  that order; wildcards work). Each environment is drawn in its own outlined band, like the whole graph: its own
+  to bottom by the host groups in the **Environments** setting (default `prod + preprod, stag, nightly + dev + test,
+  lab`, in that order; wildcards work). Commas separate the bands; host groups joined with `+` share one band, for
+  environments that overlap, labelled e.g. "prod + preprod". Each environment is drawn in its own outlined band, like the whole graph: its own
   lanes, segments, dividers and tints, just smaller. All environments use the same columns, so a host type sits in
   the same column everywhere, and dependencies between environments are drawn as arrows between the bands. The
   segments line up too: the dividers are worked out from all hosts and drawn at the same place in every band, and the
