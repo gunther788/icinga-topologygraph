@@ -1497,6 +1497,166 @@
     }
 
     // What is shown lives in the page URL, so it can be bookmarked or shared:
+    // --- Business process view ---------------------------------------------
+    //
+    // The same hosts and dependencies as the graph, as nested processes: a
+    // host is a process whose parts are what it depends on (its parents),
+    // combined with an operator. Plain dependencies need all their parents
+    // (AND); the alternatives of a redundancy group need one (OR); a synthetic
+    // host's members need its mode (AND, OR, or MIN n for a quorum). A host
+    // with parts of several kinds gets a part per redundancy group and one
+    // for its members. The top-level processes are the hosts nothing depends
+    // on.
+
+    // Problems first: the order of the parts and of the state counts
+    const PROCESS_SEVERITY = {critical: 5, unreachable: 4, unknown: 3, warning: 2, pending: 1, ok: 0};
+    const PROCESS_COLOURS = {
+        ok: COLOURS.up, warning: COLOURS.warning, critical: COLOURS.critical,
+        unreachable: COLOURS.unreachable, unknown: COLOURS.unknown, pending: COLOURS.pending
+    };
+
+    // The operator for a synthetic host's members
+    function memberOperator(aggregate) {
+        const total = aggregate.total, needed = aggregate.needed;
+        const title = aggregate.mode + ": needs " + aggregateText(aggregate);
+        if (aggregate.mode === "all") return {label: "AND", title, needed};
+        if (aggregate.mode === "any") return {label: "OR", title, needed};
+        return {label: needed === null ? "?" : "MIN " + needed, title, needed: needed === null ? total : needed};
+    }
+
+    // Counts like the aggregator: OK and WARNING are healthy, and so is a
+    // problem in a downtime (planned work)
+    const processHealthy = item => item.state === "ok" || item.state === "warning" || item.downtime;
+
+    function hostProcessState(n) {
+        const state = {up: "ok", down: "critical", unreachable: "unreachable", pending: "pending"}[stateName(n)] || "unknown";
+        const result = {
+            state,
+            text: {ok: "UP", critical: "DOWN", unreachable: "UNREACHABLE", pending: "PENDING"}[state] || "UNKNOWN",
+            downtime: inPlannedDowntime(n),
+            handled: isHandled(n)
+        };
+        // A synthetic host that is up, but not all of its members are
+        if (n.aggregate && state === "ok") {
+            const health = aggregateHealth(n.aggregate);
+            if (health === "degraded") Object.assign(result, {state: "warning", text: "UP · degraded"});
+            if (health === "failed") Object.assign(result, {state: "critical", text: "UP · failed"});
+        }
+        return result;
+    }
+
+    const processOrder = (a, b) => d3.descending(PROCESS_SEVERITY[a.state], PROCESS_SEVERITY[b.state])
+        || d3.ascending(a.label, b.label);
+
+    /**
+     * The processes of the graph data.
+     *
+     * Returns {roots: [item]}; an item is {id, kind: "host"|"group", name,
+     * label, node (hosts), state, text, downtime, handled, operator ({label,
+     * title, needed} or null), worstBelow (the worst state of anything it
+     * depends on), parts()} with parts() worked out on demand
+     * (hosts shared by several processes appear under each). A part that
+     * would repeat a host further up (a cycle) is left out.
+     */
+    function processModel(nodes, links) {
+        const byName = new Map(nodes.map(n => [n.name, n]));
+        const parentLinks = new Map(nodes.map(n => [n.name, []]));
+        const hasChildren = new Set();
+        const seen = new Set();
+        links.forEach(l => {
+            const key = l.source + "\u0000" + l.target;
+            if (!byName.has(l.source) || !byName.has(l.target) || l.source === l.target || seen.has(key)) return;
+            seen.add(key);
+            parentLinks.get(l.target).push(l);
+            hasChildren.add(l.source);
+        });
+
+        // The worst state anywhere below a host (its parents, theirs, ...)
+        const worst = (a, b) => PROCESS_SEVERITY[b] > PROCESS_SEVERITY[a] ? b : a;
+        const below = new Map();
+        const worstBelow = (name, stack = new Set()) => {
+            if (below.has(name)) return below.get(name);
+            if (stack.has(name)) return "ok"; // a cycle
+            stack.add(name);
+            let result = "ok";
+            parentLinks.get(name).forEach(l => {
+                result = worst(result, worst(hostProcessState(byName.get(l.source)).state, worstBelow(l.source, stack)));
+            });
+            stack.delete(name);
+            below.set(name, result);
+            return result;
+        };
+
+        const groupItem = (id, name, operator, members, state) => {
+            const result = {id, kind: "group", name, label: name, operator, partCount: members.length, parts: () => members,
+                worstBelow: members.reduce((w, m) => worst(w, worst(m.state, m.worstBelow)), "ok")};
+            if (state) return Object.assign(result, state);
+            const healthy = members.filter(processHealthy).length;
+            const pending = members.every(m => m.state === "pending");
+            const status = pending ? "pending" : healthy < operator.needed ? "critical"
+                : members.some(m => m.state !== "ok") ? "warning" : "ok";
+            return Object.assign(result, {
+                state: status,
+                text: {ok: "OK", warning: "WARNING", critical: "CRITICAL", pending: "PENDING"}[status],
+                downtime: false, handled: false
+            });
+        };
+
+        const hostItem = (name, above) => {
+            const n = byName.get(name);
+            const path = new Set(above).add(name);
+            const item = Object.assign({id: name, kind: "host", name, label: n.label, node: n, operator: null,
+                worstBelow: worstBelow(name)}, hostProcessState(n));
+            const all = parentLinks.get(name).filter(l => !path.has(l.source));
+            const isMember = l => !!(n.aggregate && n.aggregate.members.includes(l.source));
+            const members = all.filter(isMember);
+            const redundancy = new Map();
+            const plain = [];
+            all.filter(l => !isMember(l)).forEach(l => {
+                if (!l.redundancy_group) return plain.push(l.source);
+                if (!redundancy.has(l.redundancy_group)) redundancy.set(l.redundancy_group, []);
+                redundancy.get(l.redundancy_group).push(l.source);
+            });
+            item.partCount = plain.length + redundancy.size + (members.length ? 1 : 0);
+            if (!item.partCount) return item;
+            const hosts = names => names.map(p => hostItem(p, path)).sort(processOrder);
+            if (members.length && !plain.length && !redundancy.size) {
+                // Only members: the host itself combines them by its mode
+                item.operator = memberOperator(n.aggregate);
+                item.partCount = members.length;
+                item.parts = () => hosts(members.map(l => l.source));
+                return item;
+            }
+            item.operator = {label: "AND", title: "needs all of its parents", needed: item.partCount};
+            item.parts = () => {
+                const parts = hosts(plain);
+                redundancy.forEach((sources, group) => {
+                    parts.push(groupItem("\u0000redundancy:" + group, group,
+                        {label: "OR", title: "redundancy group " + group + ": needs one", needed: 1}, hosts(sources)));
+                });
+                if (members.length) {
+                    const health = aggregateHealth(n.aggregate);
+                    const status = {ok: "ok", degraded: "warning", failed: "critical"}[health];
+                    parts.push(groupItem("\u0000members", "members", memberOperator(n.aggregate), hosts(members.map(l => l.source)),
+                        {state: status, text: {ok: "OK", warning: "WARNING", critical: "CRITICAL"}[status], downtime: false, handled: false}));
+                }
+                return parts.sort(processOrder);
+            };
+            return item;
+        };
+
+        let tops = nodes.filter(n => !hasChildren.has(n.name));
+        if (!tops.length) tops = nodes; // everything in a cycle
+        return {roots: tops.map(n => hostItem(n.name, [])).sort(processOrder)};
+    }
+
+    // "2 critical · 1 warning", or "12 OK"; null without services
+    function servicesShort(services) {
+        if (!services || !services.total) return null;
+        const parts = ["critical", "warning", "unknown"].filter(s => services[s]).map(s => services[s] + " " + s);
+        return parts.length ? parts.join(" · ") : services.total + " OK";
+    }
+
     // ?host=a&host=b for a subset, ?hostgroup=g for the host groups graphed,
     // ?services=notified to leave out services with notifications disabled,
     // ?members=collapsed, ?kind=show, ?lanes=off and ?segments=off
@@ -1512,13 +1672,15 @@
             lanes: params.get("lanes") !== "off",
             segments: params.get("segments") !== "off",
             environments: params.get("envs") === "on",
+            // The graph, or the same data as business processes
+            view: ["tiles", "tree"].includes(params.get("view")) ? params.get("view") : "graph",
             // (layout=elk|hybrid from older bookmarks is dropped: there is one layout)
         };
     };
     // Write the state into URL parameters, always in the same order: hosts,
     // host groups, then options (other parameters are kept)
     const stateParams = (params, state) => {
-        ["host", "hostgroup", "services", "members", "kind", "names", "lanes", "segments", "envs", "layout"]
+        ["host", "hostgroup", "services", "members", "kind", "names", "lanes", "segments", "envs", "view", "layout"]
             .forEach(name => params.delete(name));
         (state.hosts || []).forEach(name => params.append("host", name));
         (state.hostgroups || []).forEach(name => params.append("hostgroup", name));
@@ -1529,6 +1691,7 @@
         if (state.lanes === false) params.append("lanes", "off");
         if (state.segments === false) params.append("segments", "off");
         if (state.environments) params.append("envs", "on");
+        if (state.view && state.view !== "graph") params.append("view", state.view);
         return params;
     };
     const writeUrlState = (state, container) => {
@@ -1920,13 +2083,14 @@
             let lanesOn = urlState.lanes; // lanes by host group (standard layout)
             let segmentsOn = urlState.segments; // segments side by side (standard layout)
             let envsOn = urlState.environments; // split top to bottom by environment
+            let viewMode = urlState.view; // "graph", or business processes as "tiles" or a "tree"
             let envPatterns = []; // environment bands, top to bottom, from the settings: [{patterns, label}]
             let lanePatterns = []; // host group patterns that make lanes, from the settings
             let laneOther = "shared"; // hosts in none of them: with those in several ("shared") or "separate"
             let segments = []; // host group patterns that make segments, left to right, from the settings
             let folded = new Map(); // synthetic host -> members left out, when collapsed
             const viewOptions = () => ({notifiedOnly, collapsed, showKinds, shortNames: shortOn, lanes: lanesOn, segments: segmentsOn,
-                environments: envsOn});
+                environments: envsOn, view: viewMode});
             const updateUrl = () => {
                 writeUrlState(Object.assign({hosts: selected, hostgroups: selectedGroups}, viewOptions()), container);
                 // The host group links carry the same options
@@ -2006,6 +2170,10 @@
 
             const draw = view => {
                 if (!hasData) return;
+                if (viewMode !== "graph") {
+                    renderProcess();
+                    return;
+                }
                 const token = ++drawToken;
                 const data = visibleData();
                 // Drawn as a member (bold, solid dot, blue arrows): hosts in the
@@ -2863,7 +3031,8 @@
             notifiedBox.addEventListener("change", () => {
                 notifiedOnly = notifiedBox.checked;
                 updateUrl();
-                if (drawn) drawn.restyle();
+                if (viewMode !== "graph") renderProcess();
+                else if (drawn) drawn.restyle();
             });
             notifiedToggle.append(notifiedBox, " Notified services only");
 
@@ -2971,12 +3140,289 @@
             const updateLaneToggle = () => {
                 laneToggle.toggle.title = "Lanes by host group (" + lanePatterns.join(", ") + ")";
                 segmentToggle.toggle.title = "Segments by host group side by side, with a divider: " + segments.join(", ");
-                envToggle.toggle.title = "Split the graph top to bottom by environment: " + envPatterns.join(", ");
+                envToggle.toggle.title = "Split the graph top to bottom by environment: " + envPatterns.map(b => b.label).join(", ");
             };
 
 
 
-            controls.append(notifiedToggle, collapseToggle, shortToggle, kindToggle, envToggle.toggle, laneToggle.toggle, segmentToggle.toggle,
+            // --- Business processes: tiles and a tree ---------------------------
+
+            // The same data as processes (see processModel), instead of the
+            // graph: as tiles to drill down into, or as a tree to unfold
+            const processEl = document.createElement("div");
+            processEl.className = "topologygraph-process";
+            processEl.hidden = true;
+            const processBody = document.createElement("div");
+            processBody.className = "topologygraph-process-body";
+            processEl.append(processBody);
+            viewport.append(processEl);
+            let tilePath = []; // ids from a top-level process down to the one whose parts are the tiles
+            const treeOpen = new Map(); // tree row (path of ids) -> unfolded, as the viewer left it
+            let treeAll = null; // true / false after "Expand all" / "Collapse all"
+            const TREE_ROWS = 2000; // rows drawn at most (a host shared by many processes repeats)
+
+            const make = (tag, className, text) => {
+                const e = document.createElement(tag);
+                if (className) e.className = className;
+                if (text !== undefined && text !== null) e.textContent = text;
+                return e;
+            };
+            const processData = () => {
+                const data = visibleData();
+                const nodes = (data.nodes || []).map(n => Object.assign({}, n, {
+                    label: (showKinds && n.kind ? n.kind + " / " : "") + (shortOn ? shortened.get(n.label) || n.label : n.label),
+                    fullLabel: n.label
+                }));
+                return {nodes, model: processModel(nodes, data.links || [])};
+            };
+            const processTitle = item => [
+                item.kind === "host" ? item.node.fullLabel : (item.name === "members" ? "the members" : "redundancy group " + item.name),
+                item.text,
+                item.downtime ? "in downtime (counts as healthy)" : item.handled ? "acknowledged" : null,
+                item.operator ? item.operator.label + ": " + item.operator.title : null,
+                item.kind === "host" ? servicesText(serviceSummary(item.node), notifiedOnly) : null
+            ].filter(Boolean).join("\n");
+            const stateChip = item => {
+                const chip = make("span", "topologygraph-bp-state", item.text);
+                chip.style.backgroundColor = PROCESS_COLOURS[item.state];
+                chip.classList.toggle("topologygraph-bp-handled", !!(item.downtime || item.handled));
+                return chip;
+            };
+            const processName = item => {
+                if (item.kind !== "host" || !item.node.link) {
+                    return make("span", "topologygraph-bp-name topologygraph-bp-group", item.label);
+                }
+                const a = make("a", "topologygraph-bp-name", item.label);
+                a.href = item.node.link;
+                a.title = processTitle(item);
+                return a;
+            };
+            const operatorBadge = item => {
+                if (!item.operator) return null;
+                const badge = make("span", "topologygraph-bp-op", item.operator.label);
+                badge.title = item.operator.title;
+                return badge;
+            };
+            // A problem further down, worse than the item's own state
+            const belowBadge = item => {
+                if (PROCESS_SEVERITY[item.worstBelow] <= Math.max(PROCESS_SEVERITY[item.state], PROCESS_SEVERITY.pending)) return null;
+                const badge = make("span", "topologygraph-bp-below", "\u25be " + item.worstBelow);
+                badge.style.backgroundColor = PROCESS_COLOURS[item.worstBelow];
+                badge.title = "Something it depends on is " + item.worstBelow.toUpperCase();
+                return badge;
+            };
+            const servicesBadge = item => {
+                if (item.kind !== "host") return null;
+                const text = servicesShort(serviceSummary(item.node));
+                if (!text) return null;
+                const link = item.node.services_link;
+                const badge = make(link ? "a" : "span", "topologygraph-bp-services", text);
+                if (link) badge.href = link;
+                badge.title = servicesText(serviceSummary(item.node), notifiedOnly);
+                badge.classList.toggle("topologygraph-bp-services-problem", !/ OK$/.test(text));
+                return badge;
+            };
+            // Clicks on links are Icinga's; the rest of a tile or row is ours
+            const onOwnClick = (element, action) => {
+                element.addEventListener("click", event => {
+                    if (event.target.closest("a")) return;
+                    event.preventDefault();
+                    action();
+                });
+                element.addEventListener("keydown", event => {
+                    if (event.target !== element || (event.key !== "Enter" && event.key !== " ")) return;
+                    event.preventDefault();
+                    action();
+                });
+            };
+
+            const renderTiles = model => {
+                let items = model.roots;
+                const trail = [];
+                for (const id of tilePath) {
+                    const item = items.find(i => i.id === id);
+                    if (!item || !item.partCount) break;
+                    trail.push(item);
+                    items = item.parts();
+                }
+                tilePath = trail.map(item => item.id);
+                const go = depth => {
+                    tilePath = tilePath.slice(0, depth);
+                    renderProcess();
+                    processEl.scrollTop = 0;
+                };
+
+                const crumbs = make("nav", "topologygraph-bp-crumbs");
+                const crumb = (label, depth, current) => {
+                    const c = make("span", "topologygraph-bp-crumb", label);
+                    if (!current) {
+                        c.tabIndex = 0;
+                        c.setAttribute("role", "link");
+                        onOwnClick(c, () => go(depth));
+                    } else {
+                        c.classList.add("topologygraph-bp-crumb-current");
+                    }
+                    return c;
+                };
+                crumbs.append(crumb("All processes", 0, !trail.length));
+                trail.forEach((item, i) => crumbs.append(" › ", crumb(item.label, i + 1, i === trail.length - 1)));
+
+                const parts = [crumbs];
+                const current = trail[trail.length - 1];
+                if (current) {
+                    // The process whose parts are shown
+                    const head = make("div", "topologygraph-bp-current");
+                    head.append(...[stateChip(current), processName(current), operatorBadge(current), belowBadge(current), servicesBadge(current)].filter(Boolean));
+                    parts.push(head);
+                }
+                const tiles = make("div", "topologygraph-bp-tiles");
+                items.forEach(item => {
+                    const tile = make("div", "topologygraph-bp-tile topologygraph-bp-" + item.state);
+                    tile.dataset.id = item.id;
+                    tile.style.setProperty("--bp-colour", PROCESS_COLOURS[item.state]);
+                    tile.classList.toggle("topologygraph-bp-handled", !!(item.downtime || item.handled));
+                    tile.title = processTitle(item);
+                    const head = make("div", "topologygraph-bp-tile-head");
+                    head.append(...[make("span", "topologygraph-bp-tile-state", item.text), belowBadge(item), operatorBadge(item)].filter(Boolean));
+                    tile.append(head, processName(item));
+                    if (item.partCount) {
+                        // How its parts are doing, problems first
+                        const counts = make("div", "topologygraph-bp-counts");
+                        d3.rollups(item.parts(), v => v.length, p => p.state)
+                            .sort((a, b) => d3.descending(PROCESS_SEVERITY[a[0]], PROCESS_SEVERITY[b[0]]))
+                            .forEach(([state, count]) => {
+                                const c = make("span", "topologygraph-bp-count", String(count));
+                                c.style.backgroundColor = PROCESS_COLOURS[state];
+                                c.title = count + " " + state;
+                                counts.append(c);
+                            });
+                        tile.append(counts);
+                        tile.classList.add("topologygraph-bp-drill");
+                        tile.tabIndex = 0;
+                        onOwnClick(tile, () => {
+                            tilePath = trail.map(t => t.id).concat(item.id);
+                            renderProcess();
+                            processEl.scrollTop = 0;
+                        });
+                    }
+                    const services = servicesBadge(item);
+                    if (services) tile.append(services);
+                    tiles.append(tile);
+                });
+                parts.push(tiles);
+                return parts;
+            };
+
+            const renderTree = model => {
+                const tools = make("div", "topologygraph-bp-tools");
+                [["Expand all", true], ["Collapse all", false]].forEach(([label, open]) => {
+                    const button = make("button", null, label);
+                    button.type = "button";
+                    button.addEventListener("click", () => {
+                        treeAll = open;
+                        treeOpen.clear();
+                        renderProcess();
+                    });
+                    tools.append(button);
+                });
+                let rows = 0, cut = false;
+                // Unfolded at first: processes with a problem in or below
+                // them, down to its cause
+                const isOpen = (key, item) => treeOpen.has(key) ? treeOpen.get(key)
+                    : treeAll !== null ? treeAll : item.state !== "ok" || item.worstBelow !== "ok";
+                const list = (items, prefix) => {
+                    const ul = make("ul", "topologygraph-bp-tree");
+                    for (const item of items) {
+                        if (rows >= TREE_ROWS) {
+                            cut = true;
+                            break;
+                        }
+                        rows++;
+                        const key = prefix + "/" + item.id;
+                        const open = !!item.partCount && isOpen(key, item);
+                        const li = make("li");
+                        const row = make("div", "topologygraph-bp-row");
+                        row.dataset.id = item.id;
+                        const toggle = make("span", "topologygraph-bp-toggle", item.partCount ? (open ? "▾" : "▸") : "");
+                        row.append(...[toggle, stateChip(item), processName(item), operatorBadge(item), belowBadge(item), servicesBadge(item)].filter(Boolean));
+                        if (item.partCount) {
+                            row.classList.add("topologygraph-bp-foldable");
+                            row.tabIndex = 0;
+                            row.setAttribute("aria-expanded", String(open));
+                            onOwnClick(row, () => {
+                                treeOpen.set(key, !open);
+                                renderProcess();
+                            });
+                        }
+                        li.append(row);
+                        if (open) li.append(list(item.parts(), key));
+                        ul.append(li);
+                    }
+                    return ul;
+                };
+                const tree = list(model.roots, "");
+                const parts = [tools, tree];
+                if (cut) parts.push(make("p", "topologygraph-bp-cut", `Only the first ${TREE_ROWS} rows are shown; fold some up, or pick fewer hosts.`));
+                return parts;
+            };
+
+            const renderProcess = () => {
+                if (viewMode === "graph" || !hasData) return;
+                const {nodes, model} = processData();
+                emptyMessage.hidden = true;
+                progressDone();
+                if (!nodes.length) {
+                    processBody.replaceChildren(make("p", "topologygraph-bp-empty", graphedGroups.length > 1
+                        ? `No hosts found in the host groups ${graphedGroups.join(", ")}.`
+                        : `No hosts found in the "${graphedGroups[0] || ""}" host group.`));
+                    return;
+                }
+                const scroll = processEl.scrollTop;
+                processBody.replaceChildren(...(viewMode === "tiles" ? renderTiles(model) : renderTree(model)));
+                processEl.scrollTop = scroll;
+            };
+
+            // Graph | Tiles | Tree
+            const viewSwitch = make("span", "topologygraph-view-switch");
+            viewSwitch.setAttribute("role", "group");
+            viewSwitch.setAttribute("aria-label", "View");
+            const viewButtons = [
+                ["graph", "Graph", "The dependency graph"],
+                ["tiles", "Tiles", "Business processes as tiles: each host with what it depends on; click a tile for its parts"],
+                ["tree", "Tree", "Business processes as a tree: each host with what it depends on, unfolded where there are problems"]
+            ].map(([mode, label, title]) => {
+                const button = make("button", "topologygraph-view-" + mode, label);
+                button.type = "button";
+                button.title = title;
+                button.addEventListener("click", event => {
+                    event.preventDefault();
+                    setView(mode);
+                });
+                viewSwitch.append(button);
+                return [mode, button];
+            });
+            const applyViewMode = () => {
+                const process = viewMode !== "graph";
+                viewport.classList.toggle("topologygraph-mode-process", process);
+                processEl.hidden = !process;
+                viewButtons.forEach(([mode, button]) => button.setAttribute("aria-pressed", String(mode === viewMode)));
+                // The quick links sit above the processes instead of over them
+                if (process) processEl.prepend(linkBox);
+                else viewport.append(linkBox);
+            };
+            const setView = mode => {
+                if (mode === viewMode) return;
+                viewMode = mode;
+                applyViewMode();
+                updateUrl();
+                if (mode === "graph") draw(null);
+                else {
+                    drawn = null;
+                    renderProcess();
+                }
+            };
+
+            controls.append(viewSwitch, notifiedToggle, collapseToggle, shortToggle, kindToggle, envToggle.toggle, laneToggle.toggle, segmentToggle.toggle,
                 groupButton, pickerButton);
             viewport.append(panel, groupPanel);
 
@@ -3032,6 +3478,7 @@
                 button.type = "button";
                 button.textContent = label;
                 button.title = title;
+                if (action !== toggleFullscreen) button.className = "topologygraph-zoom";
                 button.addEventListener("click", event => {
                     event.preventDefault();
                     if (action !== toggleFullscreen) userMoved = true;
@@ -3050,7 +3497,10 @@
             groupNote.className = "topologygraph-note";
             const segmentNote = document.createElement("span");
             segmentNote.className = "topologygraph-note topologygraph-segment-note";
-            hint.append(segmentNote, groupNote, status, "Scroll: zoom \u00b7 Drag: move");
+            const zoomHint = document.createElement("span");
+            zoomHint.className = "topologygraph-zoom-hint";
+            zoomHint.textContent = "Scroll: zoom \u00b7 Drag: move";
+            hint.append(segmentNote, groupNote, status, zoomHint);
 
             // Legend for the colours, bottom left
             const legend = document.createElement("div");
@@ -3249,6 +3699,7 @@
             document.addEventListener("fullscreenchange", onFullscreenChange);
             document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
+            applyViewMode();
             sizeToWindow();
 
             return {
@@ -3301,6 +3752,11 @@
                     linkPatterns = (data.hostgroup_links || []).map(String).filter(Boolean);
                     updateGroupPicker();
                     updatePicker();
+                    if (viewMode !== "graph") {
+                        drawn = null; // drawn afresh when switching back
+                        renderProcess();
+                        return;
+                    }
                     const visible = visibleData();
                     if (!reset && drawn && structureOf(visible) === drawn.structure) {
                         drawn.update(visible);

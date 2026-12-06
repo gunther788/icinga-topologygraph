@@ -131,6 +131,17 @@ group, the host groups offered on the page, and the refresh interval.
   tints fill each band from its left end to its right end. A host
   in several environment groups goes into the first; hosts in none go into "other" at the bottom. The checkbox only
   appears when the hosts drawn fall into two environments or more.
+- **Business process views:** **Graph | Tiles | Tree** (top right; kept in the address as `view=tiles` or
+  `view=tree`) shows the same hosts and dependencies the way the Business Process module does: each host is a
+  process whose parts are what it depends on. Plain dependencies need all their parents (**AND**), the alternatives of
+  a redundancy group need one (**OR**), and a synthetic host's members need its mode (**AND**, **OR**, or **MIN n**
+  for a quorum); a host with parts of several kinds gets a part per redundancy group and one for its members. The
+  top-level processes are the hosts nothing depends on, problems first. Each shows its own state (a synthetic host
+  that is up but missing members: degraded or failed), and a marker such as "▾ critical" when something it depends
+  on is worse. **Tiles** show one level at a time: click a tile beside its name to open its parts (the name opens
+  the host, as in the graph), and the trail above to go back. **Tree** shows them nested, unfolded where there is a
+  problem down to its cause; click a row to fold or unfold it. The host group, host selection, short names, kinds,
+  collapsed members and notified-services options apply here too.
 - **Lanes and segments:** two settings group the graph so similar hosts sit together.
   - **Lanes** (default `dc1, dc2`): host groups that split the graph into horizontal bands, drawn as dotted
     outlines with the group's name. A host in one of them goes into its lane. Hosts in several of them and hosts in
