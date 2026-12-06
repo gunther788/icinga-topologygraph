@@ -1066,46 +1066,16 @@
             childSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.child))],
             parentSegment: options.segments[options.rankOf(nodes.find(n => n.name === c.parent))]
         }));
-        geo.dividerProblems = [];
-        geo.segmentExtents = {};
-        const used = options.rankOf
-            ? [...new Set(nodes.map(n => options.rankOf(n)).filter(r => r >= 0))].sort((a, b) => a - b) : [];
-        if (used.length && (levels.separated || used.length === 1)) {
-            const labelWidth = measureLabels(nodes);
-            const boxOf = new Map();
-            geo.boxes.forEach(box => box.names.forEach(name => boxOf.set(name, box)));
-            const left = name => boxOf.has(name) ? boxOf.get(name).x0 : geo.coords.get(name).x - LABEL_OFFSET - labelWidth.get(name);
-            const right = name => boxOf.has(name) ? boxOf.get(name).x1 : geo.coords.get(name).x + 9;
-            const namesIn = r => nodes.filter(n => options.rankOf(n) === r).map(n => n.name);
-            used.slice(1).forEach((r, i) => {
-                const before = namesIn(used[i]), after = namesIn(r);
-                const furthest = before.reduce((a, b) => right(b) > right(a) ? b : a);
-                const nearest = after.reduce((a, b) => left(b) < left(a) ? b : a);
-                const a = right(furthest), b = left(nearest);
-                if (a < b) {
-                    geo.dividers.push({x: (a + b) / 2, left: options.segments[used[i]], right: options.segments[r]});
-                } else {
-                    // Kept apart by level, but a host of one still reaches past
-                    // a host of the next (e.g. a long name), so no straight
-                    // divider fits between them: say which
-                    geo.dividerProblems.push({
-                        left: options.segments[used[i]], right: options.segments[r], leftHost: furthest, rightHost: nearest
-                    });
-                }
-            });
-            // How far each segment's hosts reach, so its tint stops there
-            used.forEach(r => {
-                const names = namesIn(r);
-                geo.segmentExtents[options.segments[r]] = {
-                    x0: Math.min(...names.map(left)) - TINT_PAD,
-                    x1: Math.max(...names.map(right)) + TINT_PAD
-                };
-            });
-            // Room above the hosts for the segments' names (lanes have it already)
-            if (geo.dividers.length && !geo.lanes.length) {
-                geo.top -= 14;
-                geo.height += 14;
-            }
+        const guides = segmentGuides(nodes, geo.coords, geo.boxes, measureLabels(nodes), options, levels.separated);
+        geo.dividers = guides.dividers;
+        geo.dividerProblems = guides.problems;
+        geo.segmentExtents = guides.extents;
+        // Room above the hosts for the segments' names (lanes have it already;
+        // in an environment, also when only the other environments have them)
+        const dividersDrawn = geo.dividers.length || (options.shared && options.shared.levels.separated);
+        if (dividersDrawn && !geo.lanes.length) {
+            geo.top -= 14;
+            geo.height += 14;
         }
         return geo;
     }
@@ -1183,7 +1153,7 @@
         const envOptions = Object.assign({}, options, {shared});
         const envOfName = new Map();
         const coords = new Map(), boxes = [], edges = [], areas = [];
-        let problems = [];
+        let problems;
         let offset = 0, width = 0;
         envs.forEach(env => {
             const inEnv = new Set(env.nodes.map(n => n.name));
@@ -1205,11 +1175,25 @@
                 dividers: g.dividers || [],
                 segmentExtents: g.segmentExtents || {}
             });
-            problems = problems.concat(g.dividerProblems || []);
             width = Math.max(width, g.width);
             offset += ENV_HEAD + g.height + ENV_GAP;
         });
         crossEdges(links, coords, boxes, labelWidth, envOfName).forEach(edge => edges.push(edge));
+
+        // The segments line up across environments: dividers from all hosts,
+        // the same in every environment, and the tints fill each band from its
+        // left end to its right end
+        const guides = segmentGuides(nodes, coords, boxes, labelWidth, options, levels.separated);
+        const segmentNames = Object.keys(guides.extents);
+        if (segmentNames.length) {
+            guides.extents[segmentNames[0]].x0 = 4;
+            guides.extents[segmentNames[segmentNames.length - 1]].x1 = width - 4;
+        }
+        areas.forEach(area => {
+            area.dividers = guides.dividers;
+            area.segmentExtents = guides.extents;
+        });
+        problems = guides.problems;
 
         return {
             coords, boxes, edges, width, height: offset - ENV_GAP, top: 0,
@@ -1221,6 +1205,48 @@
             })),
             dividerProblems: problems
         };
+    }
+
+    /**
+     * Where the segments are: a divider between each two neighbouring segments
+     * kept apart (separated), or why not (problems), and how far each
+     * segment's hosts reach (extents, for its tint).
+     */
+    function segmentGuides(nodes, coords, boxes, labelWidth, options, separated) {
+        const result = {dividers: [], problems: [], extents: {}};
+        const used = options.rankOf
+            ? [...new Set(nodes.map(n => options.rankOf(n)).filter(r => r >= 0))].sort((a, b) => a - b) : [];
+        if (!used.length || !(separated || used.length === 1)) return result;
+        const boxOf = new Map();
+        boxes.forEach(box => box.names.forEach(name => boxOf.set(name, box)));
+        const left = name => boxOf.has(name) ? boxOf.get(name).x0 : coords.get(name).x - LABEL_OFFSET - labelWidth.get(name);
+        const right = name => boxOf.has(name) ? boxOf.get(name).x1 : coords.get(name).x + 9;
+        const namesIn = r => nodes.filter(n => options.rankOf(n) === r && coords.has(n.name)).map(n => n.name);
+        used.slice(1).forEach((r, i) => {
+            const before = namesIn(used[i]), after = namesIn(r);
+            const furthest = before.reduce((a, b) => right(b) > right(a) ? b : a);
+            const nearest = after.reduce((a, b) => left(b) < left(a) ? b : a);
+            const a = right(furthest), b = left(nearest);
+            if (a < b) {
+                result.dividers.push({x: (a + b) / 2, left: options.segments[used[i]], right: options.segments[r]});
+            } else {
+                // Kept apart by level, but a host of one still reaches past a
+                // host of the next (e.g. a long name), so no straight divider
+                // fits between them: say which
+                result.problems.push({
+                    left: options.segments[used[i]], right: options.segments[r], leftHost: furthest, rightHost: nearest
+                });
+            }
+        });
+        // How far each segment's hosts reach, so its tint stops there
+        used.forEach(r => {
+            const names = namesIn(r);
+            result.extents[options.segments[r]] = {
+                x0: Math.min(...names.map(left)) - TINT_PAD,
+                x1: Math.max(...names.map(right)) + TINT_PAD
+            };
+        });
+        return result;
     }
 
     /** The width of each left level (column 1 and up): its widest name */
