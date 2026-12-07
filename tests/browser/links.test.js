@@ -74,3 +74,28 @@ test('no box without links in the settings', async () => {
         await close();
     }
 });
+
+test('the fitted graph starts right of the unfolded quick links', async () => {
+    const {page, errors, close} = await open({data: sample(['xray*', 'fca']), viewport: {width: 1400, height: 700}});
+    // Left edge of what is drawn, and right edge of the quick links, on screen
+    const edges = () => page.evaluate(() => ({
+        drawing: document.querySelector('.topologygraph-viewport svg > g > g').getBoundingClientRect().left,
+        links: document.querySelector('.topologygraph-links').getBoundingClientRect().right
+    }));
+    try {
+        await page.evaluate(() => { try { localStorage.removeItem('topologygraph.linksFolded'); } catch (e) { /* none */ } });
+        let e = await edges();
+        assert.ok(e.drawing > e.links, `drawing (${e.drawing}) right of the links (${e.links})`);
+        await page.click('.topologygraph-links-head');
+        await page.waitForTimeout(900);
+        e = await edges();
+        assert.ok(e.drawing < e.links, 'folded: the room is given back');
+        await page.click('.topologygraph-links-head');
+        await page.waitForTimeout(900);
+        e = await edges();
+        assert.ok(e.drawing > e.links, 'unfolded again');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
