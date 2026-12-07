@@ -410,3 +410,301 @@
   white-space: nowrap;
   opacity: 0.6;
 }
+
+// Graph | Tiles | Tree, joined into one control
+.topologygraph-view-switch {
+  display: inline-flex;
+
+  button {
+    border-radius: 0;
+
+    &:first-child {
+      border-radius: 3px 0 0 3px;
+    }
+
+    &:last-child {
+      border-radius: 0 3px 3px 0;
+    }
+
+    & + button {
+      border-left-width: 0;
+    }
+
+    &[aria-pressed="true"] {
+      font-weight: bold;
+      background: rgba(128, 128, 128, 0.5);
+    }
+  }
+}
+
+// The business process views replace the drawing and its graph-only controls
+.topologygraph-mode-process {
+  cursor: auto;
+
+  &:active {
+    cursor: auto;
+  }
+
+  > svg,
+  .topologygraph-zoom,
+  .topologygraph-lanes,
+  .topologygraph-segments,
+  .topologygraph-environments,
+  .topologygraph-legend,
+  .topologygraph-zoom-hint,
+  .topologygraph-segment-note {
+    display: none !important;
+  }
+}
+
+.topologygraph-process {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  right: 0;
+  bottom: 18px;
+  padding: 6px 12px 12px;
+  overflow: auto;
+  font-size: 12px;
+
+  &[hidden] {
+    display: none;
+  }
+
+  // The quick links, beside the processes
+  .topologygraph-links {
+    position: static;
+    float: left;
+    max-height: none;
+    margin: 0 14px 8px 0;
+  }
+}
+
+.topologygraph-process-body {
+  overflow: hidden; // beside the floated quick links
+}
+
+.topologygraph-bp-crumbs {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.topologygraph-bp-crumb {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(128, 128, 128, 0.6);
+
+  &.topologygraph-bp-crumb-current {
+    font-weight: bold;
+    text-decoration: none;
+    cursor: auto;
+  }
+}
+
+.topologygraph-bp-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.topologygraph-bp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11.5em, 1fr));
+  gap: 8px;
+}
+
+// A tile in its state's colour, like Icinga's state badges; lighter when the
+// problem is handled (in a downtime or acknowledged)
+.topologygraph-bp-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 5.5em;
+  padding: 6px 8px;
+  overflow: hidden;
+  color: #fff;
+  background: var(--bp-colour);
+  border-radius: 4px;
+
+  &.topologygraph-bp-handled {
+    opacity: 0.55;
+  }
+
+  &.topologygraph-bp-drill {
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7) inset;
+      outline: none;
+    }
+  }
+
+  a {
+    color: inherit;
+  }
+
+  .topologygraph-bp-name {
+    font-size: 13px;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+  }
+
+  .topologygraph-bp-op {
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.7);
+  }
+
+  .topologygraph-bp-count {
+    border: 1px solid rgba(255, 255, 255, 0.8);
+  }
+
+  .topologygraph-bp-services {
+    margin-top: auto;
+    color: #fff;
+    opacity: 0.9;
+  }
+}
+
+.topologygraph-bp-tile-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.03em;
+}
+
+.topologygraph-bp-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.topologygraph-bp-count {
+  min-width: 1.6em;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #fff;
+  text-align: center;
+  border-radius: 8px;
+}
+
+.topologygraph-bp-op {
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.4;
+  white-space: nowrap;
+  border: 1px solid rgba(128, 128, 128, 0.6);
+  border-radius: 3px;
+}
+
+.topologygraph-bp-state {
+  flex: none;
+  min-width: 4.5em;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.6;
+  color: #fff;
+  text-align: center;
+  border-radius: 3px;
+
+  &.topologygraph-bp-handled {
+    opacity: 0.55;
+  }
+}
+
+.topologygraph-bp-group {
+  font-style: italic;
+}
+
+.topologygraph-bp-services {
+  font-size: 11px;
+  opacity: 0.75;
+
+  &.topologygraph-bp-services-problem {
+    opacity: 1;
+  }
+}
+
+.topologygraph-bp-tools {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+
+  button {
+    padding: 2px 6px;
+    font-size: 12px;
+    color: inherit;
+    background: rgba(128, 128, 128, 0.2);
+    border: 1px solid rgba(128, 128, 128, 0.45);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+}
+
+.topologygraph-bp-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  .topologygraph-bp-tree {
+    margin-left: 9px;
+    padding-left: 12px;
+    border-left: 1px solid rgba(128, 128, 128, 0.35);
+  }
+}
+
+.topologygraph-bp-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  white-space: nowrap;
+
+  &.topologygraph-bp-foldable {
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: rgba(128, 128, 128, 0.12);
+      outline: none;
+    }
+  }
+}
+
+.topologygraph-bp-toggle {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.topologygraph-bp-cut,
+.topologygraph-bp-empty {
+  opacity: 0.7;
+}
+
+.topologygraph-process a {
+  color: inherit;
+}
+
+.topologygraph-bp-below {
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: bold;
+  line-height: 1.4;
+  color: #fff;
+  white-space: nowrap;
+  border-radius: 3px;
+
+  .topologygraph-bp-tile & {
+    border: 1px solid rgba(255, 255, 255, 0.8);
+  }
+}

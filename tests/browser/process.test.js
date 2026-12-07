@@ -1,0 +1,141 @@
+// The business process views: the same hosts and dependencies as processes,
+// each host with what it depends on (AND), alternatives of a redundancy group
+// (OR) and a synthetic host's members (by its mode), as tiles or as a tree.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {open, fixture} = require('./harness');
+
+const tiles = page => page.$$eval('.topologygraph-bp-tile', ts => ts.map(t => ({
+    id: t.dataset.id,
+    name: t.querySelector('.topologygraph-bp-name').textContent,
+    state: t.querySelector('.topologygraph-bp-tile-state').textContent,
+    op: (t.querySelector('.topologygraph-bp-op') || {}).textContent || null,
+    below: (t.querySelector('.topologygraph-bp-below') || {}).textContent || null,
+    counts: [...t.querySelectorAll('.topologygraph-bp-count')].map(c => c.title)
+})));
+const crumbs = page => page.$$eval('.topologygraph-bp-crumb', cs => cs.map(c => c.textContent));
+const rows = page => page.$$eval('.topologygraph-bp-row', rs => rs.map(r => {
+    let depth = 0;
+    for (let ul = r.closest('ul'); ul; ul = ul.parentElement.closest('ul')) depth++;
+    return {
+        depth,
+        name: r.querySelector('.topologygraph-bp-name').textContent,
+        state: r.querySelector('.topologygraph-bp-state').textContent,
+        op: (r.querySelector('.topologygraph-bp-op') || {}).textContent || null,
+        href: (r.querySelector('a.topologygraph-bp-name') || {}).getAttribute ? r.querySelector('a.topologygraph-bp-name').getAttribute('href') : null,
+        open: r.getAttribute('aria-expanded')
+    };
+}));
+// Beside the name, which opens the host
+const drill = (page, id) => page.click(`.topologygraph-bp-tile[data-id="${id}"]`, {position: {x: 4, y: 4}});
+const line = r => '  '.repeat(r.depth - 1) + [r.state, r.name, r.op].filter(Boolean).join(' ');
+
+test('the tree: each host with its parts, unfolded down to the problems', async () => {
+    const {page, errors, close} = await open({data: fixture('redundancy'), query: '?view=tree'});
+    try {
+        assert.equal(await page.$eval('.topologygraph-viewport svg', s => getComputedStyle(s).display), 'none', 'no drawing');
+        const r = await rows(page);
+        assert.deepEqual(r.map(line), [
+            'UP probe-blog AND',
+            '  UP blog AND',
+            '    CRITICAL cache OR',
+            '      DOWN cache-dc1',
+            '      DOWN cache-dc2',
+            '    WARNING svc OR',
+            '      DOWN svc-dc1 AND',
+            '        UP db',
+            '      UP svc-dc2 AND',
+            '    UP gateway',
+            'UP probe-shop AND',
+            '  UP shop AND',
+            '    WARNING svc OR',
+            '      DOWN svc-dc1 AND',
+            '        UP db',
+            '      UP svc-dc2 AND',
+            '    UP gateway'
+        ], 'redundancy groups are OR parts; healthy parts stay folded (svc-dc2)');
+        assert.equal(r.find(x => x.name === 'probe-blog').href, '#probe-blog', 'the name opens the host');
+        assert.equal(await page.$eval('.topologygraph-bp-row .topologygraph-bp-below', b => b.textContent), '▾ critical',
+            'an UP host with a problem below says so');
+
+        await page.click('.topologygraph-bp-row[data-id="svc-dc2"]');
+        assert.equal((await rows(page)).filter(x => x.name === 'db').length, 3, 'unfolded: its parent appears');
+        await page.click('text=Collapse all');
+        assert.deepEqual((await rows(page)).map(x => x.name), ['probe-blog', 'probe-shop']);
+        await page.click('text=Expand all');
+        assert.equal((await rows(page)).length, 19);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('the tiles: the top-level processes, and a click opens a process\'s parts', async () => {
+    const {page, errors, close} = await open({data: fixture('quorum'), query: '?view=tiles'});
+    try {
+        assert.deepEqual((await tiles(page)).map(t => [t.name, t.state, t.op, t.below]), [['shop.example.com', 'UP', 'AND', '▾ critical']]);
+        await drill(page, 'shop.example.com');
+        await drill(page, 'gateway.app.internal');
+        let t = await tiles(page);
+        assert.deepEqual(t.map(x => [x.name, x.state, x.op]), [['dc2_worker_xray2', 'UP · degraded', 'MIN 2']],
+            'a quorum of members: MIN 2, degraded with one member down');
+        assert.deepEqual(t[0].counts, ['1 critical', '2 ok']);
+        await drill(page, 'dc2_worker_xray2');
+        assert.deepEqual(await crumbs(page), ['All processes', 'shop.example.com', 'gateway.app.internal', 'dc2_worker_xray2']);
+        t = await tiles(page);
+        assert.deepEqual(t.map(x => [x.name, x.state]), [['k8sworker51x2', 'DOWN'], ['k8sworker52x2', 'UP'], ['k8sworker53x2', 'UP']],
+            'problems first');
+        assert.equal(await page.$eval('.topologygraph-bp-current .topologygraph-bp-op', o => o.title), 'quorum: needs 2 of 3 · 2 up');
+
+        await page.click('.topologygraph-bp-crumb >> text=shop.example.com');
+        assert.deepEqual((await tiles(page)).map(x => x.name), ['gateway.app.internal']);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('a synthetic host with other parents too: its members are a part of their own', async () => {
+    const data = fixture('quorum');
+    data.links.push({source: 'shop.example.com', target: 'dc2_worker_xray2'});
+    data.links = data.links.filter(l => l.target !== 'shop.example.com');
+    const {page, close} = await open({data, query: '?view=tree'});
+    try {
+        const r = await rows(page);
+        const worker = r.find(x => x.name === 'dc2_worker_xray2');
+        assert.equal(worker.op, 'AND');
+        const parts = r.filter(x => x.depth === worker.depth + 1 && r.indexOf(x) > r.indexOf(worker)).slice(0, 2);
+        assert.deepEqual(parts.map(line).map(s => s.trim()), ['WARNING members MIN 2', 'UP shop.example.com']);
+    } finally {
+        await close();
+    }
+});
+
+test('Graph, Tiles and Tree switch the view, kept in the address', async () => {
+    const {page, server, errors, close} = await open({data: fixture('quorum'), clock: true});
+    try {
+        assert.equal(await page.$eval('.topologygraph-view-graph', b => b.getAttribute('aria-pressed')), 'true');
+        await page.click('.topologygraph-view-tiles');
+        assert.equal(await page.evaluate(() => location.search), '?view=tiles');
+        assert.equal(await page.$eval('.topologygraph-zoom', b => getComputedStyle(b).display), 'none', 'no zoom buttons');
+        assert.equal((await tiles(page)).length, 1);
+        await drill(page, 'shop.example.com');
+
+        // A refresh keeps the place
+        const fixed = JSON.parse(JSON.stringify(server.data));
+        fixed.nodes.find(n => n.name === 'gateway.app.internal').state = 1;
+        server.data = fixed;
+        await page.clock.runFor(15000);
+        await page.waitForTimeout(200);
+        assert.deepEqual((await tiles(page)).map(x => [x.name, x.state]), [['gateway.app.internal', 'DOWN']]);
+
+        await page.click('.topologygraph-view-graph');
+        await page.waitForTimeout(700);
+        assert.equal(await page.evaluate(() => location.search), '');
+        assert.equal(await page.$$eval('.topologygraph-viewport svg a', as => as.length), fixed.nodes.length, 'the graph is back');
+        assert.equal(await page.$eval('.topologygraph-process', p => p.hidden), true);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
