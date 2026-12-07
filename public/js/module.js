@@ -1998,17 +1998,25 @@
             // Bands kept clear for the controls (top) and the hint (bottom), so
             // the fitted diagram never sits underneath them
             const reservedTop = 34, reservedBottom = 18;
-            const drawingArea = () => ({
-                width: viewport.clientWidth,
-                height: Math.max(0, viewport.clientHeight - reservedTop - reservedBottom)
-            });
+            // The unfolded quick links (top left) keep a band clear on the
+            // left too, so the fitted diagram starts right of them
+            const reservedLeft = () => linkBox.parentNode === viewport && !linkBox.hidden && !linksFolded
+                ? Math.min(linkBox.offsetLeft + linkBox.offsetWidth + 8, viewport.clientWidth / 3) : 0;
+            const drawingArea = () => {
+                const left = reservedLeft();
+                return {
+                    left,
+                    width: Math.max(0, viewport.clientWidth - left),
+                    height: Math.max(0, viewport.clientHeight - reservedTop - reservedBottom)
+                };
+            };
 
             const fit = animate => {
                 const area = drawingArea();
                 if (!area.width || !area.height) return;
                 const k = Math.min(area.width / width, area.height / height, 1);
                 const t = d3.zoomIdentity
-                    .translate((area.width - width * k) / 2, reservedTop + (area.height - height * k) / 2)
+                    .translate(area.left + (area.width - width * k) / 2, reservedTop + (area.height - height * k) / 2)
                     .scale(k);
                 // animate: true for the Fit button, or a duration in ms
                 const duration = typeof animate === "number" ? animate : 250;
@@ -2039,10 +2047,11 @@
                 const [min, max] = zoom.scaleExtent();
                 const k = Math.max(min, Math.min(max, 0.9 * area.height / box.height));
                 const now = d3.zoomTransform(svg.node());
-                const middle = (area.width / 2 - now.x) / now.k; // in the zoom's own coordinates
+                const centre = area.left + area.width / 2;
+                const middle = (centre - now.x) / now.k; // in the zoom's own coordinates
                 const x = box.width * k <= area.width
-                    ? area.width / 2 - (box.x + box.width / 2) * k
-                    : area.width / 2 - middle * k;
+                    ? centre - (box.x + box.width / 2) * k
+                    : centre - middle * k;
                 const y = reservedTop + area.height / 2 - (box.y + box.height / 2) * k;
                 svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, d3.zoomIdentity.translate(x, y).scale(k));
             };
@@ -2061,7 +2070,7 @@
                 const y = box.height * k <= area.height
                     ? reservedTop + area.height / 2 - (box.y + box.height / 2) * k
                     : reservedTop + area.height / 2 - middle * k;
-                const x = area.width / 2 - (box.x + box.width / 2) * k;
+                const x = area.left + area.width / 2 - (box.x + box.width / 2) * k;
                 svg.transition().duration(250).ease(d3.easeCubicInOut).call(zoom.transform, d3.zoomIdentity.translate(x, y).scale(k));
             };
 
@@ -3448,6 +3457,9 @@
                 linksFolded = !linksFolded;
                 try { window.localStorage.setItem(FOLDED_KEY, linksFolded ? "1" : "0"); } catch (e) { /* no storage */ }
                 renderLinks();
+                // The room on the left changed: lay out again unless the
+                // viewer has moved the diagram
+                if (viewMode === "graph" && !userMoved) draw(null);
             });
 
             const isFullscreen = () =>

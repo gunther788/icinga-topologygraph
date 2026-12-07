@@ -201,7 +201,8 @@ The layout tries to:
   top left (patterns like `xray*` list the matching offered host groups). Each opens the graph of that host group
   with the options ticked on the page (notified services, collapsed members, short names, kinds, lanes, segments),
   without a host or host group selection; the one shown is in bold. The box's heading folds it away, which this
-  browser remembers.
+  browser remembers. While it is unfolded, the graph is fitted to the room right of it (at most a third of the
+  width), so the two don't overlap; folding it gives the room back.
 - **Choosing host groups:** the host group button (it shows the group being graphed) lists the host groups offered
   in the module settings, with a filter box. Tick one or several: the graph then has the hosts of all ticked
   groups, drawn as members, plus the hosts with a direct dependency on one of them, drawn as outside hosts. Changing
