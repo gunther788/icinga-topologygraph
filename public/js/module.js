@@ -2108,6 +2108,13 @@
             // The service summary to show: all services, or only those with
             // notifications enabled (falls back if the server doesn't send it)
             const serviceSummary = d => notifiedOnly && d.services_notified !== undefined ? d.services_notified : d.services;
+            // The ring around a host's dot: the worst service problem, the
+            // unhandled one if there is one (allHandled: dashed and faded)
+            const ringState = d => {
+                const summary = serviceSummary(d);
+                return summary && (summary.worst_unhandled || (summary.worst && summary.worst !== "ok" ? summary.worst : null));
+            };
+            const allHandled = d => !!serviceSummary(d) && !serviceSummary(d).worst_unhandled;
             let drawn = null; // {structure, update(data)} for what is on screen
             let laidOutFor = {width: 0, height: 0};
 
@@ -2666,11 +2673,6 @@
                             ? "not in the host groups " + graphedGroups.join(", ")
                             : "not in the " + graphedGroups[0] + " host group"
                     ].filter(Boolean).join("\n"));
-                    const ringState = d => {
-                        const summary = serviceSummary(d);
-                        return summary && (summary.worst_unhandled || (summary.worst && summary.worst !== "ok" ? summary.worst : null));
-                    };
-                    const allHandled = d => !!serviceSummary(d) && !serviceSummary(d).worst_unhandled;
                     rings
                         .attr("display", d => ringState(d) ? null : "none")
                         .attr("stroke", d => COLOURS[ringState(d)] || "none")
@@ -3231,6 +3233,53 @@
                 badge.classList.toggle("topologygraph-bp-services-problem", !/ OK$/.test(text));
                 return badge;
             };
+            // A host's dot with its service ring, as in the graph: one per
+            // host object (see mergeSources), each opening its services
+            const SVG_NS = "http://www.w3.org/2000/svg";
+            const serviceDots = item => {
+                if (item.kind !== "host") return null;
+                const wrap = make("span", "topologygraph-bp-dots");
+                (item.node.sources || [item.node]).forEach(host => {
+                    const dot = make(host.services_link ? "a" : "span", "topologygraph-bp-dot");
+                    if (host.services_link) dot.href = host.services_link;
+                    dot.title = [host.name + ": " + stateName(host)
+                        + (host.acknowledged ? ", acknowledged" : "") + (host.in_downtime ? ", in downtime" : ""),
+                        servicesText(serviceSummary(host), notifiedOnly),
+                        host.services_link ? "click: its services" : null].filter(Boolean).join("\n");
+                    const icon = document.createElementNS(SVG_NS, "svg");
+                    icon.setAttribute("width", "22");
+                    icon.setAttribute("height", "22");
+                    icon.setAttribute("viewBox", "-11 -11 22 22");
+                    const ring = document.createElementNS(SVG_NS, "circle");
+                    ring.setAttribute("class", "topologygraph-bp-ring");
+                    ring.setAttribute("r", "8.5");
+                    ring.setAttribute("fill", "none");
+                    ring.setAttribute("stroke-width", "2");
+                    const worst = ringState(host);
+                    if (worst) {
+                        ring.setAttribute("stroke", COLOURS[worst] || "none");
+                        if (allHandled(host)) ring.setAttribute("stroke-dasharray", "2,2");
+                        ring.setAttribute("stroke-opacity", String((allHandled(host) ? 0.6 : 1) * (host.in_downtime ? 0.6 : 1)));
+                    } else {
+                        ring.setAttribute("display", "none");
+                    }
+                    const circle = document.createElementNS(SVG_NS, "circle");
+                    circle.setAttribute("class", "topologygraph-bp-circle");
+                    circle.setAttribute("r", "5");
+                    circle.setAttribute("fill", stateColor(host));
+                    circle.setAttribute("fill-opacity", isHandled(host) || host.in_downtime ? "0.45" : "1");
+                    if (!(item.node.member !== undefined ? item.node.member : item.node.synthetic)) {
+                        // Outside the graphed host groups: dashed, as in the graph
+                        circle.setAttribute("stroke", textColor);
+                        circle.setAttribute("stroke-dasharray", "2,2");
+                    }
+                    icon.append(ring, circle);
+                    dot.append(icon);
+                    wrap.append(dot);
+                });
+                return wrap;
+            };
+
             // Clicks on links are Icinga's; the rest of a tile or row is ours
             const onOwnClick = (element, action) => {
                 element.addEventListener("click", event => {
@@ -3383,7 +3432,8 @@
                             row.title = "segment: " + tint.name;
                         }
                         const toggle = make("span", "topologygraph-bp-toggle", item.partCount ? (open ? "▾" : "▸") : "");
-                        row.append(...[toggle, stateChip(item), processName(item), operatorBadge(item), belowBadge(item), servicesBadge(item)].filter(Boolean));
+                        row.append(...[toggle, stateChip(item), processName(item), serviceDots(item), operatorBadge(item), belowBadge(item),
+                            servicesBadge(item)].filter(Boolean));
                         if (item.partCount) {
                             row.classList.add("topologygraph-bp-foldable");
                             row.tabIndex = 0;
