@@ -30,7 +30,7 @@ const rows = page => page.$$eval('.topologygraph-bp-row', rs => rs.map(r => {
 const drill = (page, id) => page.click(`.topologygraph-bp-tile[data-id="${id}"]`, {position: {x: 4, y: 4}});
 const line = r => '  '.repeat(r.depth - 1) + [r.state, r.name, r.op].filter(Boolean).join(' ');
 
-test('the tree: each host with its parts, unfolded down to the problems', async () => {
+test('the tree: each host with its parts, all unfolded', async () => {
     const {page, errors, close} = await open({data: fixture('redundancy'), query: '?view=tree'});
     try {
         assert.equal(await page.$eval('.topologygraph-viewport svg', s => getComputedStyle(s).display), 'none', 'no drawing');
@@ -45,6 +45,7 @@ test('the tree: each host with its parts, unfolded down to the problems', async 
             '      DOWN svc-dc1 AND',
             '        UP db',
             '      UP svc-dc2 AND',
+            '        UP db',
             '    UP gateway',
             'UP probe-shop AND',
             '  UP shop AND',
@@ -52,14 +53,15 @@ test('the tree: each host with its parts, unfolded down to the problems', async 
             '      DOWN svc-dc1 AND',
             '        UP db',
             '      UP svc-dc2 AND',
+            '        UP db',
             '    UP gateway'
-        ], 'redundancy groups are OR parts; healthy parts stay folded (svc-dc2)');
+        ], 'redundancy groups are OR parts');
         assert.equal(r.find(x => x.name === 'probe-blog').href, '#probe-blog', 'the name opens the host');
         assert.equal(await page.$eval('.topologygraph-bp-row .topologygraph-bp-below', b => b.textContent), '▾ critical',
             'an UP host with a problem below says so');
 
         await page.click('.topologygraph-bp-row[data-id="svc-dc2"]');
-        assert.equal((await rows(page)).filter(x => x.name === 'db').length, 3, 'unfolded: its parent appears');
+        assert.equal((await rows(page)).filter(x => x.name === 'db').length, 3, 'folded: one of its parents is gone');
         await page.click('text=Collapse all');
         assert.deepEqual((await rows(page)).map(x => x.name), ['probe-blog', 'probe-shop']);
         await page.click('text=Expand all');
@@ -134,6 +136,36 @@ test('Graph, Tiles and Tree switch the view, kept in the address', async () => {
         assert.equal(await page.evaluate(() => location.search), '');
         assert.equal(await page.$$eval('.topologygraph-viewport svg a', as => as.length), fixed.nodes.length, 'the graph is back');
         assert.equal(await page.$eval('.topologygraph-process', p => p.hidden), true);
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
+
+test('the tree in the order of the segments, red at the top, each row in its segment\'s colour', async () => {
+    const data = fixture('redundancy');
+    data.segments = ['red', 'amber', 'green'];
+    const groups = {'probe-shop': 'red', 'probe-blog': 'amber', shop: 'amber', blog: 'amber', gateway: 'red',
+        'svc-dc1': 'green', 'svc-dc2': 'green', 'cache-dc1': 'amber', 'cache-dc2': 'green', db: 'green'};
+    data.nodes.forEach(n => { n.groups = [groups[n.name]]; });
+    const {page, errors, close} = await open({data, query: '?view=tree'});
+    try {
+        const r = await rows(page);
+        assert.deepEqual(r.filter(x => x.depth === 1).map(x => x.name), ['probe-shop', 'probe-blog'], 'red first, though probe-blog is ahead by name');
+        const blog = r.findIndex(x => x.name === 'blog');
+        assert.deepEqual(r.slice(blog + 1).filter(x => x.depth === 3).map(x => x.name), ['gateway', 'cache', 'svc'],
+            'red, then amber (cache-dc1 is amber), then green');
+        const tints = await page.$$eval('.topologygraph-bp-row', rs => Object.fromEntries(rs.map(r => [r.dataset.id, r.dataset.segment || null])));
+        assert.equal(tints['probe-shop'], 'red');
+        assert.equal(tints.blog, 'amber');
+        assert.equal(tints.db, 'green');
+        assert.equal(tints['\u0000redundancy:svc'], 'green', 'a part with its hosts in one segment');
+        assert.equal(tints['\u0000redundancy:cache'], null, 'one across segments: no colour');
+        const gateway = await page.$eval('.topologygraph-bp-row[data-id="gateway"]', r => ({
+            background: getComputedStyle(r).backgroundColor, stripe: getComputedStyle(r).borderLeftWidth
+        }));
+        assert.equal(gateway.background, 'rgba(229, 72, 77, 0.12)', 'a light tint of red');
+        assert.equal(gateway.stripe, '0px', 'no stripe, which would read like a state colour');
         assert.deepEqual(errors, []);
     } finally {
         await close();
