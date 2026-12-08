@@ -141,7 +141,7 @@ group, the host groups offered on the page, and the refresh interval.
   on is worse. **Tiles** show one level at a time: click a tile beside its name to open its parts (the name opens
   the host, as in the graph), and the trail above to go back. **Tree** shows them nested and all unfolded (click a row to fold or
   unfold it, or **Collapse all**), in the order of the segments as the graph has them left to right (red at the top,
-  green at the bottom; parts in no segment last), problems first within a segment, and each row tinted in its
+  green at the bottom; parts in no segment last), problems first within a segment, and each row given a light tint of its
   segment's colour (a part grouping hosts of several segments: none). The host group, host selection, short names, kinds,
   collapsed members and notified-services options apply here too.
 - **Lanes and segments:** two settings group the graph so similar hosts sit together.

@@ -161,7 +161,11 @@ test('the tree in the order of the segments, red at the top, each row in its seg
         assert.equal(tints.db, 'green');
         assert.equal(tints['\u0000redundancy:svc'], 'green', 'a part with its hosts in one segment');
         assert.equal(tints['\u0000redundancy:cache'], null, 'one across segments: no colour');
-        assert.equal(await page.$eval('.topologygraph-bp-row[data-id="gateway"]', r => getComputedStyle(r).borderLeftColor), 'rgb(229, 72, 77)');
+        const gateway = await page.$eval('.topologygraph-bp-row[data-id="gateway"]', r => ({
+            background: getComputedStyle(r).backgroundColor, stripe: getComputedStyle(r).borderLeftWidth
+        }));
+        assert.equal(gateway.background, 'rgba(229, 72, 77, 0.12)', 'a light tint of red');
+        assert.equal(gateway.stripe, '0px', 'no stripe, which would read like a state colour');
         assert.deepEqual(errors, []);
     } finally {
         await close();

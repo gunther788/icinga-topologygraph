@@ -709,16 +709,16 @@
   }
 }
 
-// The segment's colour, as in the graph: a stripe and a light tint
+// The segment's colour, as the graph tints it: a light background only (a
+// solid stripe would read like a state colour)
 .topologygraph-bp-row.topologygraph-bp-tinted {
   padding-left: 4px;
   background: var(--bp-tint-bg);
-  border-left: 3px solid var(--bp-tint);
   border-radius: 2px;
 
   &.topologygraph-bp-foldable:hover {
     background: var(--bp-tint-bg);
-    box-shadow: 0 0 0 1px var(--bp-tint) inset;
+    box-shadow: 0 0 0 1px rgba(128, 128, 128, 0.5) inset;
   }
 }
 
