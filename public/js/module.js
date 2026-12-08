@@ -3335,23 +3335,53 @@
                     tools.append(button);
                 });
                 let rows = 0, cut = false;
-                // Unfolded at first: processes with a problem in or below
-                // them, down to its cause
-                const isOpen = (key, item) => treeOpen.has(key) ? treeOpen.get(key)
-                    : treeAll !== null ? treeAll : item.state !== "ok" || item.worstBelow !== "ok";
+                // Unfolded at first, all of it
+                const isOpen = key => treeOpen.has(key) ? treeOpen.get(key) : treeAll !== null ? treeAll : true;
+                // In the order of the segments, as the graph has them left to
+                // right (red at the top, green at the bottom), then problems
+                // first; parts in no segment last. A part grouping several
+                // hosts goes with its leftmost.
+                const rankOfItem = item => {
+                    if (item.kind === "host") {
+                        const rank = rankOf(item.node);
+                        return rank < 0 ? Infinity : rank;
+                    }
+                    return Math.min(...item.parts().map(rankOfItem));
+                };
+                const inSegmentOrder = items => items
+                    .map((item, i) => ({item, i, rank: rankOfItem(item)}))
+                    .sort((a, b) => d3.ascending(a.rank, b.rank) || a.i - b.i)
+                    .map(x => x.item);
+                // The segment's colour, as the graph tints it: hosts, and
+                // parts whose hosts are all in one segment
+                const tintOf = item => {
+                    const ranks = item.kind === "host" ? [rankOfItem(item)] : item.parts().map(rankOfItem);
+                    if (!ranks.length || ranks.some(r => r !== ranks[0]) || ranks[0] === Infinity) return null;
+                    const name = segments[ranks[0]];
+                    const colour = SEGMENT_TINTS[String(name).toLowerCase()];
+                    return colour ? {name, colour} : null;
+                };
                 const list = (items, prefix) => {
                     const ul = make("ul", "topologygraph-bp-tree");
-                    for (const item of items) {
+                    for (const item of inSegmentOrder(items)) {
                         if (rows >= TREE_ROWS) {
                             cut = true;
                             break;
                         }
                         rows++;
                         const key = prefix + "/" + item.id;
-                        const open = !!item.partCount && isOpen(key, item);
+                        const open = !!item.partCount && isOpen(key);
                         const li = make("li");
                         const row = make("div", "topologygraph-bp-row");
                         row.dataset.id = item.id;
+                        const tint = tintOf(item);
+                        if (tint) {
+                            row.classList.add("topologygraph-bp-tinted");
+                            row.dataset.segment = tint.name;
+                            row.style.setProperty("--bp-tint", tint.colour);
+                            row.style.setProperty("--bp-tint-bg", d3.color(tint.colour).copy({opacity: 0.12}).formatRgb());
+                            row.title = "segment: " + tint.name;
+                        }
                         const toggle = make("span", "topologygraph-bp-toggle", item.partCount ? (open ? "▾" : "▸") : "");
                         row.append(...[toggle, stateChip(item), processName(item), operatorBadge(item), belowBadge(item), servicesBadge(item)].filter(Boolean));
                         if (item.partCount) {
