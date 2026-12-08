@@ -725,3 +725,18 @@
 .topologygraph-bp-row {
   margin-bottom: 1px;
 }
+
+// A host's dot and service ring in the tree, as in the graph
+.topologygraph-bp-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.topologygraph-bp-dot {
+  display: inline-flex;
+
+  svg {
+    display: block;
+    overflow: visible;
+  }
+}

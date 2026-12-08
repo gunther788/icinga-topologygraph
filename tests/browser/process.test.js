@@ -171,3 +171,38 @@ test('the tree in the order of the segments, red at the top, each row in its seg
         await close();
     }
 });
+
+test('the tree shows each host\'s dot and service ring, as the graph does, next to the counts', async () => {
+    const services = (extra = {}) => Object.assign({
+        total: 3, ok: 3, warning: 0, critical: 0, unknown: 0, pending: 0, unhandled: 0, worst: 'ok', worst_unhandled: null
+    }, extra);
+    const data = fixture('redundancy');
+    data.nodes.forEach(n => Object.assign(n, {services: services(), services_link: '#services-' + n.name}));
+    Object.assign(data.nodes.find(n => n.name === 'gateway'),
+        {services: services({ok: 2, critical: 1, unhandled: 1, worst: 'critical', worst_unhandled: 'critical'})});
+    Object.assign(data.nodes.find(n => n.name === 'db'), {services: services({ok: 2, warning: 1, worst: 'warning'})});
+    const {page, errors, close} = await open({data, query: '?view=tree'});
+    try {
+        const dot = id => page.$eval(`.topologygraph-bp-row[data-id="${id}"]`, r => {
+            const [ring, circle] = r.querySelectorAll('.topologygraph-bp-dot circle');
+            return {
+                href: r.querySelector('a.topologygraph-bp-dot').getAttribute('href'),
+                ring: ring.getAttribute('display') === 'none' ? null : ring.getAttribute('stroke'),
+                dashed: !!ring.getAttribute('stroke-dasharray'),
+                fill: circle.getAttribute('fill'),
+                text: (r.querySelector('.topologygraph-bp-services') || {}).textContent
+            };
+        });
+        assert.deepEqual(await dot('gateway'),
+            {href: '#services-gateway', ring: '#ff5566', dashed: false, fill: '#44bb77', text: '1 critical'}, 'an unhandled critical: solid red ring');
+        assert.deepEqual(await dot('db'),
+            {href: '#services-db', ring: '#ffaa44', dashed: true, fill: '#44bb77', text: '1 warning'}, 'only handled: dashed');
+        assert.deepEqual(await dot('cache-dc1'),
+            {href: '#services-cache-dc1', ring: null, dashed: false, fill: '#ff5566', text: '3 OK'}, 'no service problem: no ring');
+        assert.equal(await page.$$eval('.topologygraph-bp-row[data-id="\u0000redundancy:svc"] .topologygraph-bp-dot', d => d.length), 0,
+            'parts that are not hosts have none');
+        assert.deepEqual(errors, []);
+    } finally {
+        await close();
+    }
+});
